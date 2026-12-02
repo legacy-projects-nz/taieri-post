@@ -1335,7 +1335,7 @@ async function sendSod(shiftId, lateMode = false) {
   // roster changed after the start: late against the old time isn't the driver's fault, so judge it from when the change was sent
   const cs = shift.day === nzNow().date ? chgStart(D) : null; const offC = cs != null && off > 0 ? now - cs : off;
   if (cs != null && off > 0 && offC <= reqMins()) {
-    const { error } = await sb.from("sod").insert({ shift_id: shiftId, driver: S.me.id, van, run_id: runId, note: `Roster changed ${fmtT(cs)}` }); if (error) return toast(error.message, "err");
+    const { error } = await sb.from("sod").insert({ shift_id: shiftId, driver: S.me.id, van, run_id: runId, note: `Roster changed ${fmtT(cs)}` }); if (error) return toast(error.message, "err"); stampGeo(shiftId, "sod");
     toast(`SOD sent ${fmtT(now)} ✓`, "ok"); await loadAll(); render(); return;
   }
   if (Math.abs(off) > reqMins()) {   // more than 20 min early or late: the SOD still goes in, plus a sign-off request to Jeremy
@@ -1343,11 +1343,11 @@ async function sendSod(shiftId, lateMode = false) {
     sheet(`<h3>${early ? "Starting early" : "Starting late"}</h3><p class="hint"><b>${minsTxt(mins)} ${early ? "early" : "late"}</b> (rostered ${fmtT(D.start)}). Jeremy signs it off.</p>
       <label class="f">Note for Jeremy (optional)<textarea class="in" id="note" rows="3" placeholder="${early ? "e.g. parcels in early, getting a head start" : "e.g. van wouldn't start"}"></textarea></label><button class="btn" id="go">Send SOD + request</button>`, (bg, close) => {
       bg.querySelector("#go").onclick = async e => { e.currentTarget.disabled = true; const note = bg.querySelector("#note").value.trim() || null;
-        const { error } = await sb.from("sod").insert({ shift_id: shiftId, driver: S.me.id, van, run_id: runId, note }); if (error) { e.currentTarget.disabled = false; return toast(error.message, "err"); }
+        const { error } = await sb.from("sod").insert({ shift_id: shiftId, driver: S.me.id, van, run_id: runId, note }); if (error) { e.currentTarget.disabled = false; return toast(error.message, "err"); } stampGeo(shiftId, "sod");
         await sendSodReq(shiftId, D, now, note); close(); toast(`SOD sent ${fmtT(now)} ✓ · Jeremy will sign off the start`, "ok"); await loadAll(); render(); };
     }); return;
   }
-  const { error } = await sb.from("sod").insert({ shift_id: shiftId, driver: S.me.id, van, run_id: runId }); if (error) return toast(error.message, "err");
+  const { error } = await sb.from("sod").insert({ shift_id: shiftId, driver: S.me.id, van, run_id: runId }); if (error) return toast(error.message, "err"); stampGeo(shiftId, "sod");
   toast(`SOD sent ${fmtT(nzNow().min)} ✓`, "ok"); await loadAll(); render();
 }
 /* ---- start-time sign-off (SOD more than 20 min off the rostered start) ---- */
@@ -1486,6 +1486,7 @@ function eodForm(shiftId, sortOnly, edit = false) {
         const r2 = { ...row }; delete r2.shift_id; delete r2.driver; delete r2.sent_at; Object.assign(row, r2); const m = await upd();
         close(); toast(m ? "EOD was already sent ✓" : "EOD already sent · changes sent to Jeremy to approve", "ok"); await loadAll(); render(); return; }
       if (error) return toast(error.message, "err");
+      if (shift.day === n.date) stampGeo(shiftId, "eod");
       if (g("runsheet")?.checked) { const { error: e2 } = await sb.rpc("task_done", { p_shift: shiftId, p_addon: "tw_twrunsheet" }); if (e2) toast(`EOD sent, but the runsheet task couldn't be ticked: ${e2.message}`, "err"); }
       close(); toast("EOD sent ✓ Thanks!", "ok"); await loadAll(); render(); };
   });
@@ -1767,6 +1768,13 @@ function msgSheet(m) {
 
 /* ================= location (between SOD and EOD, while the app is open) ================= */
 let locWatch = null, lastSent = 0, lastPos = null;
+/** GPS stamp on a SOD / EOD sent now: checked against the depots in the owner portal (Routes tab). Never holds the driver up. */
+function stampGeo(shiftId, kind) {
+  if (S.viewAs || DEMO || !("geolocation" in navigator)) return;
+  const put = p => sb.from("sod_eod_geo").insert({ shift_id: shiftId, kind, driver: S.me.id, lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }).then(() => { }, () => { });
+  if (lastPos && Date.now() - lastPos.timestamp < 60000 && lastPos.coords.accuracy <= 100) return put(lastPos);
+  navigator.geolocation.getCurrentPosition(put, () => { }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 });
+}
 function locationTick() {
   if (S.viewAs) return;
   const n = nzNow(); const T = S.days[n.date];

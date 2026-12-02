@@ -35,8 +35,28 @@ export function routesTab() {
     <label class="f" style="flex:1 1 170px">Driver<select class="in" id="rt-driver"><option value="">All drivers</option>${S.drivers.map(d => `<option value="${d.id}" ${st.driver === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label></div>
     <p class="hint" style="margin:0">${label(day, true)} · each route is the saved GPS trail from start of day to end of day. Trails are kept, nothing is deleted.</p></div>
     <div class="card" style="padding:8px"><div id="rt-map" class="map" style="height:460px"></div></div>
-    <div class="card"><h2>Routes<span id="rt-count"></span></h2><div id="rt-list" class="list"><div class="empty">Loading…</div></div></div>`;
+    <div class="card"><h2>Routes<span id="rt-count"></span></h2><div id="rt-list" class="list"><div class="empty">Loading…</div></div></div>
+    <div class="card"><h2>SOD / EOD away from depot<span id="aw-count"></span></h2><div id="aw-list"><div class="empty">Loading…</div></div>
+      <p class="hint">The 14 days up to the day picked above. Each SOD and EOD is checked against the TGE depot, the NZ Post depot and NZ Post Lawrence. GPS comes from the phone when it's sent, or the nearest trail point within 15 min. Tap a row to see that day's routes.</p></div>`;
 }
+
+/* SODs and EODs sent away from the depots (view sod_eod_where) */
+async function loadAway() {
+  const el = $("#aw-list"); if (!el) return; const to = dayOf(), from = addDays(to, -13);
+  let qy = sb.from("sod_eod_where").select("kind,shift_id,driver,sent_at,day,run,lat,lng,accuracy,src,depot,depot_m,status").in("status", ["away", "weak_gps"]).gte("day", from).lte("day", to).order("sent_at", { ascending: false }).limit(500);
+  if (st.driver) qy = qy.eq("driver", st.driver);
+  const { data, error } = await qy; if (to !== dayOf() || !$("#aw-list")) return;
+  if (error) return (el.innerHTML = `<div class="empty">Couldn't load: ${esc(error.message)}</div>`);
+  const rows = data || []; const away = rows.filter(r => r.status === "away").length;
+  $("#aw-count").textContent = rows.length ? `${away} away${rows.length > away ? ` · ${rows.length - away} weak GPS` : ""}` : "";
+  const dist = m => m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)} km` : `${m} m`;
+  el.innerHTML = rows.length ? `<div class="scroll"><table class="dt"><tr><th>Day</th><th>Driver</th><th>Run</th><th></th><th>Time</th><th>Where</th><th>GPS</th></tr>${rows.map(r => `<tr class="clk" data-aw-day="${r.day}"><td>${esc(label(r.day))}</td><td><b>${esc(nm(r.driver))}</b></td><td>${esc(r.run || "")}</td><td>${r.kind === "sod" ? pillT("SOD") : pillT("EOD")}</td><td class="mono">${hhmm(r.sent_at)}</td>
+      <td>${dist(r.depot_m)} from ${esc(r.depot)} · <a href="https://maps.google.com/?q=${r.lat},${r.lng}" target="_blank" rel="noopener">map</a></td>
+      <td class="meta">${r.status === "weak_gps" ? `<span class="c-warn">weak</span> ` : ""}±${Math.round(r.accuracy ?? 0)} m · ${r.src === "phone" ? "phone" : "trail"}</td></tr>`).join("")}</table></div>`
+    : `<div class="empty">Every SOD and EOD with GPS was at a depot${st.driver ? " for " + esc(nm(st.driver)) : ""} in these 14 days.</div>`;
+  el.querySelectorAll("[data-aw-day]").forEach(tr => tr.onclick = e => { if (e.target.closest("a")) return; st.go?.(tr.dataset.awDay); scrollTo({ top: 0, behavior: "smooth" }); });
+}
+const pillT = t => `<b class="mono">${t}</b>`;
 
 function paint(routes) {
   const list = routes.filter(r => !st.driver || r.driver === st.driver);
@@ -67,9 +87,9 @@ async function load() {
   const day = dayOf(); try { const routes = await fetchDay(day); if (day === dayOf()) paint(routes); } catch (e) { const l = $("#rt-list"); if (l) l.innerHTML = `<div class="empty">Couldn't load routes: ${esc(e.message || e)}</div>`; }
 }
 export function wireRoutes() {
-  const go = d => { st.day = d; st.hidden = new Set(); const i = $("#rt-day"); if (i) i.value = d; $("#rt-list").innerHTML = '<div class="empty">Loading…</div>'; load(); };
+  const go = st.go = d => { st.day = d; st.hidden = new Set(); const i = $("#rt-day"); if (i) i.value = d; $("#rt-list").innerHTML = '<div class="empty">Loading…</div>'; load(); loadAway(); };
   $("#rt-day").onchange = e => e.target.value && go(e.target.value);
   $("#rt-prev").onclick = () => go(addDays(dayOf(), -1)); $("#rt-next").onclick = () => go(addDays(dayOf(), 1)); $("#rt-today").onclick = () => go(today());
-  $("#rt-driver").onchange = e => { st.driver = e.target.value; load(); };
-  delete st.cache[today()]; load();   // today's trail is still growing, so always reload it
+  $("#rt-driver").onchange = e => { st.driver = e.target.value; load(); loadAway(); };
+  delete st.cache[today()]; load(); loadAway();   // today's trail is still growing, so always reload it
 }
