@@ -6,6 +6,7 @@ import { addName, segTimes } from "/shared/score.js";
 import { S, sheet, opt, nm, fnm, weekBar, wireWeek, loadAll, render, fn } from "/admin/admin.js";
 import { sickSheet, onLongPress } from "/admin/sick.js";
 import { actBtns } from "/admin/settle.js";
+import { aiCard, wireAi } from "/admin/askclaude.js";
 import { briefCard, commsCard, wireBrief, wireComms, commsState, sendAllComms } from "/admin/brief.js";
 
 // back-up used (allowance_outcomes = called_in): shown on the BU slot; loaded per week, re-checked when the board is drawn
@@ -98,6 +99,7 @@ export function runBoardTab() { loadBuUsed();
     <div class="rb${isToday ? " today" : ""}"><table><thead><tr><th class="run">Run</th>${dayIdxs.map(i => { const D = DAYS[i]; const day = addDays(S.week, i); const hol = S.C.holidays[day]; return `<th class="${day === t ? "c-accent" : ""}">${D} <span class="meta">${label(day).slice(4)}</span>${hol ? `<div class="meta c-warn">${esc(hol.name)}</div>` : ""}</th>`; }).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
     <p class="hint">View only. A week shows here once Jeremy has approved it.</p>`;
   return `${tabs}${isToday ? dayBar : weekBar(`${status}<button class="btn ghost sm" id="copy-prev">Copy last week</button><button class="btn ghost sm" id="run-times">Run times</button><a class="btn ghost sm" href="/admin/classic/" target="_blank" rel="noopener" data-popout="/admin/classic/" style="text-decoration:none;display:inline-flex" title="Open the classic Run Board in its own full-size browser window">Classic board in new window ↗</a>`)}
+    ${aiCard()}
     ${!pub && filled ? `<div class="card warnc"><h2>Not in the drivers' app yet</h2><p class="meta">Drivers can't see this week until it's approved. "Approve roster" puts it in their app quietly — no email, no alert, nothing to confirm. After that, any edit you make shows up here as a change, and "Push changes" emails and alerts just the drivers affected, who tap Got it.</p></div>` : ""}
     ${awaiting.length ? approvalCard(awaiting, canApprove) : ""}
     <div class="rb${isToday ? " today" : ""}"><table><thead><tr><th class="run">Run</th>${dayIdxs.map(i => { const D = DAYS[i]; const day = addDays(S.week, i); const hol = S.C.holidays[day]; return `<th class="${day === t ? "c-accent" : ""}">${D} <span class="meta">${label(day).slice(4)}</span>${hol ? `<div class="meta c-warn">${esc(hol.name)}</div>` : ""}</th>`; }).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
@@ -186,7 +188,7 @@ export function wireRunBoard() {
   $$("[data-rc]").forEach(b => b.onclick = async () => { const t = b.dataset.t; const cur = S.notes.find(x => x.week_start === S.week)?.dismissed || []; const next = b.dataset.rc === "dis" ? [...new Set([...cur, t])] : cur.filter(x => x !== t);
     const { error } = await sb.from("week_notes").upsert({ week_start: S.week, dismissed: next, updated_at: new Date().toISOString() }); if (error) return toast(error.message, "err"); toast(b.dataset.rc === "dis" ? "Dismissed" : "Restored", "ok"); });
   // [data-ack] confirm/dismiss buttons are handled by detail.js bind()
-  wireApprovals();
+  wireApprovals(); wireAi();
   if (S.rbView === "week") { wireBrief(S.week); wireComms(S.week); }
 }
 
