@@ -128,7 +128,7 @@ export async function pushState() { if (!("serviceWorker" in navigator) || !("Pu
 
 // Only shift and van changes need the driver to confirm; add-on/note-only changes go straight onto their portal.
 export function needsConfirm(i) { const a = i?.after || null, b = i?.before || null; if (!a?.driver || !b?.driver) return true;
-  return ["driver", "trainee", "van", "start_at", "end_at", "bu_kind", "bu_block"].some(k => (a[k] ?? null) !== (b[k] ?? null)); }
+  return ["driver", "trainee", "trainee_kind", "van", "start_at", "end_at", "bu_kind", "bu_block"].some(k => (a[k] ?? null) !== (b[k] ?? null)); }
 
 /** shrink a phone photo before upload: ≤1600px on the long side, JPEG. A 3–4 MB phone photo comes out around 250–400 KB.
  *  Already-small photos are left alone; if anything fails the original is uploaded. */

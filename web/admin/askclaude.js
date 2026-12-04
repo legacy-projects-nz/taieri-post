@@ -34,7 +34,7 @@ function context() {
     vans: S.vans.filter(v => v.active).map(v => v.plate),
     addons: S.addons.filter(a => !a.always).map(a => ({ id: a.id, name: a.name, runs: a.runs })),
     holidays: Object.fromEntries(Object.entries(S.C.holidays || {}).filter(([d]) => d >= from && d <= to).map(([d, h]) => [d, h.name])),
-    shifts: S.shifts.filter(s => s.day >= from && s.day <= to).map(s => ({ day: s.day, run: s.run, slot: s.slot, driver: s.driver, van: s.van, start_at: hm(s.start_at), end_at: hm(s.end_at), addons: s.addons || [], trainee: s.trainee, note: s.note, ...(s.run === "BU" ? { bu_kind: s.bu_kind } : {}) })),
+    shifts: S.shifts.filter(s => s.day >= from && s.day <= to).map(s => ({ day: s.day, run: s.run, slot: s.slot, driver: s.driver, van: s.van, start_at: hm(s.start_at), end_at: hm(s.end_at), addons: s.addons || [], trainee: s.trainee, trainee_kind: s.trainee ? (s.trainee_kind || "trainee") : null, note: s.note, ...(s.run === "BU" ? { bu_kind: s.bu_kind } : {}) })),
     leave: S.leave.filter(l => l.status === "approved" && l.date_to >= from && l.date_from <= to).map(l => ({ driver: l.driver, type: l.type, from: l.date_from, to: l.date_to, part: l.part })),
   };
 }
@@ -57,10 +57,10 @@ function build(p) {
     const slot = +c.slot || 1; const cur = S.shifts.find(s => s.day === c.day && s.run === c.run && s.slot === slot);
     if (c.action === "clear") { if (cur) clears.push({ cur }); continue; }
     const has = k => Object.prototype.hasOwnProperty.call(c, k);
-    const row = { day: c.day, run: c.run, slot, driver: has("driver") ? c.driver : cur?.driver ?? null, van: has("van") ? c.van : cur?.van ?? null, start_at: has("start_at") ? c.start_at : hm(cur?.start_at), end_at: has("end_at") ? c.end_at : hm(cur?.end_at), addons: has("addons") ? c.addons || [] : cur?.addons || [], trainee: has("trainee") ? c.trainee : cur?.trainee ?? null, note: has("note") ? c.note : cur?.note ?? null };
+    const row = { day: c.day, run: c.run, slot, driver: has("driver") ? c.driver : cur?.driver ?? null, van: has("van") ? c.van : cur?.van ?? null, start_at: has("start_at") ? c.start_at : hm(cur?.start_at), end_at: has("end_at") ? c.end_at : hm(cur?.end_at), addons: has("addons") ? c.addons || [] : cur?.addons || [], trainee: has("trainee") ? c.trainee : cur?.trainee ?? null, trainee_kind: has("trainee_kind") ? c.trainee_kind : cur?.trainee_kind ?? null, note: has("note") ? c.note : cur?.note ?? null };
     if (c.run === "BU" && cur) { row.bu_kind = cur.bu_kind; row.bu_block = cur.bu_block; }
     if (row.driver && !S.peopleBy[row.driver]) { bad.push(`Unknown driver ${row.driver}`); continue; }
-    if (row.trainee && !S.peopleBy[row.trainee]) row.trainee = null; if (row.trainee === row.driver) row.trainee = null;
+    if (row.trainee && !S.peopleBy[row.trainee]) row.trainee = null; if (row.trainee === row.driver) row.trainee = null; if (!row.trainee) row.trainee_kind = null; else if (!row.trainee_kind) row.trainee_kind = "trainee";
     if (row.van && !S.vansBy[row.van]) { bad.push(`Unknown van ${row.van} — left as ${cur?.van || "none"}`); row.van = cur?.van ?? null; }
     row.addons = row.addons.filter(a => S.addons.some(x => x.id === a));
     if (!row.driver) { if (cur) clears.push({ cur }); continue; }
@@ -84,7 +84,7 @@ function line(x) {
     if ((c.van || null) !== (r.van || null)) bits.push(`van ${r.van || "none"} (was ${c.van || "none"})`);
     const add = r.addons.filter(a => !(c.addons || []).includes(a)), rem = (c.addons || []).filter(a => !r.addons.includes(a));
     if (add.length) bits.push(`+ ${add.map(a => S.addons.find(z => z.id === a)?.name || a).join(", ")}`); if (rem.length) bits.push(`− ${rem.map(a => S.addons.find(z => z.id === a)?.name || a).join(", ")}`);
-    if ((c.trainee || null) !== (r.trainee || null)) bits.push(r.trainee ? `training ${first(nm(r.trainee))}` : "no trainee"); }
+    if ((c.trainee || null) !== (r.trainee || null)) bits.push(r.trainee ? `${r.trainee_kind === "second" ? "2nd driver" : "training"} ${first(nm(r.trainee))}` : "no trainee"); else if (r.trainee && (c.trainee_kind || "trainee") !== (r.trainee_kind || "trainee")) bits.push(r.trainee_kind === "second" ? "now 2nd driver" : "now training"); }
   return `<li><b>${label(r.day)} · ${esc(run)}${(S.runsBy[r.run]?.slots || 1) > 1 ? ` #${r.slot}` : ""}</b>: ${esc(bits.join(" · "))}${x.clash ? ` <span class="c-crit">⚠ overlaps ${esc(x.clash)}</span>` : ""}</li>`;
 }
 

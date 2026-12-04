@@ -2,7 +2,7 @@
 // The portal sends a plain-English instruction plus the roster context it already has loaded (runs, drivers, vans,
 // add-ons, shifts, leave). Claude answers with a list of proposed slot changes. Nothing is written here: the portal shows
 // the changes as a preview and only saves them (as the signed-in owner, through RLS) when Jeremy taps Apply.
-// Needs app_secrets.anthropic_api_key. Model can be changed with app_secrets.anthropic_model.
+// Key: edge function secret ANTHROPIC_API_KEY (same one mailcount uses), or app_secrets.anthropic_api_key. Model: app_secrets.anthropic_model.
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 
 const admin = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -15,9 +15,11 @@ const RULES = `Taieri Post roster rules:
 - Drivers who finish early (morning-only) can cover in the afternoon. James M usually starts late, so he can start early to cover Outram township (RAM) or TUA.
 - Of the three NZ Post rural runs (Flyer, TUA, RAM/Outram township), two can be shuffled later in the day but one has to start early.
 - Don't double-book a driver on overlapping times on the same day (back-up doesn't count) unless told to.
+- No van on two overlapping shifts on the same day.
 - No runs on public holidays.
 - Prefer drivers marked as skilled on a run. Drivers on approved leave that day can't be rostered.
 - When someone is off sick, use the "sick" list (it records the sick day) and either clear their shifts or put the cover driver in.
+- "trainee" is the second person in the van. trainee_kind "second" means a second driver (not training); otherwise it's a trainee.
 - Only change what the instruction asks for. Keep existing van, times, add-ons, trainee and note unless told to change them.`;
 
 const TOOL = {
@@ -41,7 +43,8 @@ const TOOL = {
             start_at: { type: ["string", "null"], description: "HH:MM 24h" },
             end_at: { type: ["string", "null"], description: "HH:MM 24h" },
             addons: { type: "array", items: { type: "string" }, description: "add-on ids (full list for the shift)" },
-            trainee: { type: ["string", "null"], description: "person id riding along" },
+            trainee: { type: ["string", "null"], description: "person id riding along (trainee or second driver)" },
+            trainee_kind: { type: ["string", "null"], enum: ["trainee", "second", null], description: "second = two drivers in one van, not training" },
             note: { type: ["string", "null"] },
           },
           required: ["action", "day", "run", "slot"],
@@ -68,7 +71,9 @@ Deno.serve(async (req) => {
   const text = String(body.text || "").trim().slice(0, 2000); if (!text) return json({ error: "Type what you want changed" }, 400);
   const { data: sec } = await sb.from("app_secrets").select("key,value").in("key", ["anthropic_api_key", "anthropic_model"]);
   const S = Object.fromEntries((sec || []).map(r => [r.key, r.value]));
-  if (!S.anthropic_api_key) return json({ error: "Claude isn't set up yet: add an Anthropic API key (app_secrets.anthropic_api_key)." }, 500);
+  const key = Deno.env.get("ANTHROPIC_API_KEY") || S.anthropic_api_key;
+  if (!key) return json({ error: "Claude isn't set up yet: no Anthropic API key found." }, 500);
+  const model = S.anthropic_model || Deno.env.get("ANTHROPIC_MODEL") || "claude-sonnet-5-5";
 
   const ctx = body.ctx || {};
   const prompt = `Today is ${ctx.today} (${ctx.todayName}). The Run Board is showing ${ctx.view === "day" ? `the day ${ctx.focus}` : `the week starting ${ctx.week}`}.
@@ -81,8 +86,8 @@ Work out the day(s) from the instruction relative to the date shown (e.g. "Tue" 
 
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-api-key": S.anthropic_api_key, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ model: S.anthropic_model || "claude-sonnet-5-5", max_tokens: 4000, system: RULES, tools: [TOOL], tool_choice: { type: "tool", name: TOOL.name }, messages: [{ role: "user", content: prompt }] }),
+    headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+    body: JSON.stringify({ model, max_tokens: 4000, system: RULES, tools: [TOOL], tool_choice: { type: "tool", name: TOOL.name }, messages: [{ role: "user", content: prompt }] }),
   });
   const out = await r.json().catch(() => ({}));
   if (!r.ok) return json({ error: `Claude error: ${out?.error?.message || r.status}` }, 502);
