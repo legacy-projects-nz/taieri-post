@@ -84,7 +84,7 @@ function line(x) {
     if ((c.van || null) !== (r.van || null)) bits.push(`van ${r.van || "none"} (was ${c.van || "none"})`);
     const add = r.addons.filter(a => !(c.addons || []).includes(a)), rem = (c.addons || []).filter(a => !r.addons.includes(a));
     if (add.length) bits.push(`+ ${add.map(a => S.addons.find(z => z.id === a)?.name || a).join(", ")}`); if (rem.length) bits.push(`− ${rem.map(a => S.addons.find(z => z.id === a)?.name || a).join(", ")}`);
-    if ((c.trainee || null) !== (r.trainee || null)) bits.push(r.trainee ? `${r.trainee_kind === "second" ? "2nd driver" : "training"} ${first(nm(r.trainee))}` : "no trainee"); else if (r.trainee && (c.trainee_kind || "trainee") !== (r.trainee_kind || "trainee")) bits.push(r.trainee_kind === "second" ? "now 2nd driver" : "now training"); }
+    if ((c.trainee || null) !== (r.trainee || null)) bits.push(r.trainee ? `${r.trainee_kind === "second" ? "support" : "training"} ${first(nm(r.trainee))}` : "no trainee"); else if (r.trainee && (c.trainee_kind || "trainee") !== (r.trainee_kind || "trainee")) bits.push(r.trainee_kind === "second" ? "now support" : "now training"); }
   return `<li><b>${label(r.day)} · ${esc(run)}${(S.runsBy[r.run]?.slots || 1) > 1 ? ` #${r.slot}` : ""}</b>: ${esc(bits.join(" · "))}${x.clash ? ` <span class="c-crit">⚠ overlaps ${esc(x.clash)}</span>` : ""}</li>`;
 }
 
