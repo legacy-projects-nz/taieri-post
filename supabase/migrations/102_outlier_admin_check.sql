@@ -1,5 +1,6 @@
 -- 102: Admin check when an EOD figure is more than 30% away from that run's norm (5 Dec 2026).
 -- Norm = median of the same run's last 20 EODs (other shifts), needs 5+ past values.
+-- A record with eod.extra.exclude_norm = true is never checked and never counted in a norm.
 -- Small numbers are noisy, so the gap must also be at least 3 (10 for km). Fixed on edit → the alert resolves itself.
 create or replace function public.eod_outlier_check() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -9,6 +10,7 @@ declare
   fields text[] := array['stops','parcels','pickups','pickup_stops','pickup_parcels','mail_stops','trays','sort_min','km'];
   labels text[] := array['stops','parcels','pick-ups','pick-up stops','pick-up parcels','mail stops','trays','sort minutes','km driven'];
 begin
+  if coalesce((new.extra->>'exclude_norm')::boolean, false) then return new; end if;   -- flagged record: left out of the norms
   select s.run, s.day into v_run, v_day from shifts s where s.id = new.shift_id;
   if v_run is null then return new; end if;
   select split_part(name, ' ', 1) into v_nm from people where id = new.driver;
@@ -25,7 +27,8 @@ begin
       select x from (
         select s.day d, case f when 'km' then (e.end_km - so.start_km)::numeric else (to_jsonb(e) ->> f)::numeric end x
         from eod e join shifts s on s.id = e.shift_id left join sod so on so.shift_id = e.shift_id
-        where s.run = v_run and e.shift_id <> new.shift_id and s.day <= v_day) a
+        where s.run = v_run and e.shift_id <> new.shift_id and s.day <= v_day
+          and not coalesce((e.extra->>'exclude_norm')::boolean, false)) a
       where x is not null and x >= 0 order by d desc limit 20) h;
     gap := abs(v - med);
     if n >= 5 and med > 0 and gap / med > 0.30 and gap >= (case f when 'km' then 10 else 3 end) then
