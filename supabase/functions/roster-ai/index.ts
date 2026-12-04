@@ -44,7 +44,7 @@ const TOOL = {
             end_at: { type: ["string", "null"], description: "HH:MM 24h" },
             addons: { type: "array", items: { type: "string" }, description: "add-on ids (full list for the shift)" },
             trainee: { type: ["string", "null"], description: "person id riding along (trainee or second driver)" },
-            trainee_kind: { type: ["string", "null"], enum: ["trainee", "second", null], description: "second = two drivers in one van, not training" },
+            trainee_kind: { type: "string", enum: ["trainee", "second"], description: "second = two drivers in one van, not training" },
             note: { type: ["string", "null"] },
           },
           required: ["action", "day", "run", "slot"],
@@ -62,10 +62,15 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return json({ ok: true });
   const auth = req.headers.get("Authorization") || "";
   const user = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
-  const { data: who } = await user.auth.getUser(); if (!who?.user) return json({ error: "Sign in first" }, 401);
-  const sb = admin(); const { data: pid } = await sb.rpc("person_for_user", { p_uid: who.user.id });
-  const { data: caller } = pid ? await sb.from("people").select("id,name,role").eq("id", pid).maybeSingle() : { data: null };
-  if (caller?.role !== "owner") return json({ error: "Only the owner can use Ask Claude" }, 403);
+  const sb = admin();
+  const { data: cs } = await sb.from("app_secrets").select("value").eq("key", "cron_secret").maybeSingle();
+  const server = !!cs?.value && req.headers.get("x-cron-secret") === cs.value;   // health check from the server
+  if (!server) {
+    const { data: who } = await user.auth.getUser(); if (!who?.user) return json({ error: "Sign in first" }, 401);
+    const { data: pid } = await sb.rpc("person_for_user", { p_uid: who.user.id });
+    const { data: caller } = pid ? await sb.from("people").select("id,name,role").eq("id", pid).maybeSingle() : { data: null };
+    if (caller?.role !== "owner") return json({ error: "Only the owner can use Ask Claude" }, 403);
+  }
 
   const body = await req.json().catch(() => ({}));
   const text = String(body.text || "").trim().slice(0, 2000); if (!text) return json({ error: "Type what you want changed" }, 400);
@@ -87,11 +92,11 @@ Work out the day(s) from the instruction relative to the date shown (e.g. "Tue" 
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ model, max_tokens: 4000, system: RULES, tools: [TOOL], tool_choice: { type: "tool", name: TOOL.name }, messages: [{ role: "user", content: prompt }] }),
+    body: JSON.stringify({ model, max_tokens: 4000, system: RULES, tools: [TOOL], tool_choice: { type: "auto" }, messages: [{ role: "user", content: prompt }] }),
   });
   const out = await r.json().catch(() => ({}));
-  if (!r.ok) return json({ error: `Claude error: ${out?.error?.message || r.status}` }, 502);
+  if (!r.ok) { console.error("anthropic", r.status, JSON.stringify(out).slice(0, 800)); return json({ error: `Claude error: ${out?.error?.message || r.status}` }, 502); }
   const use = (out.content || []).find((c: any) => c.type === "tool_use");
-  if (!use) return json({ error: "Claude didn't return any changes" }, 502);
+  if (!use) { const txt = (out.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join(" ").trim(); return json({ ok: true, summary: "", changes: [], question: txt || "Claude didn't return any changes — try wording it differently." }); }
   return json({ ok: true, ...use.input, usage: out.usage });
 });
