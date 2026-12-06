@@ -87,7 +87,7 @@ async function loadAllNow() {
   // second round, all at once (was one after another): SOD/EOD for the loaded shifts (by date range, not a 500-id list in the URL), washes, breaks, sign-in status
   const soft = (p, d) => p.then(r => r.error ? d : (r.data ?? d), () => d);
   const strip = rows => rows.map(({ shifts: _s, ...r }) => r);
-  const [sods, eods, washes, breaks, ls, sodReqs, hazards, hzAcks, extra, eodEdits] = await Promise.all([
+  const [sods, eods, washes, breaks, ls, sodReqs, hazards, hzAcks, extra, eodEdits, fuel] = await Promise.all([
     q(sb.from("sod").select("*, shifts!inner(day)").gte("shifts.day", from).lte("shifts.day", to)).then(strip),
     q(sb.from("eod").select("*, shifts!inner(day)").gte("shifts.day", from).lte("shifts.day", to)).then(strip),
     soft(sb.from("van_washes").select("*").gte("at", new Date(Date.now() - 120 * 86400e3).toISOString()).order("at", { ascending: false }).limit(1000), []),
@@ -98,8 +98,10 @@ async function loadAllNow() {
     soft(sb.from("hazard_acks").select("*").limit(20000), []),
     soft(sb.from("extra_time").select("*").gte("day", from).order("created_at", { ascending: false }), []),
     soft(sb.from("eod_edits").select("*").gte("created_at", new Date(Date.now() - 60 * 86400e3).toISOString()).order("created_at", { ascending: false }), []),
+    soft(sb.from("van_fuel_cards").select("plate,last4"), []),   // admin / fleet only (RLS)
   ]);
   S.extra = extra || []; S.eodEdits = eodEdits || [];
+  S.fuel = Object.fromEntries((fuel || []).map(f => [f.plate, f.last4]));   // van plate → fuel card last 4
   S.sods = sods; S.eods = eods; S.washes = washes; S.breaks = breaks; S.sodReqs = sodReqs || []; S.hazards = hazards || []; S.hzAcks = hzAcks || [];
   S.login = {}; for (const l of ls || []) S.login[l.person_id] = l;   // who is signed in to the app
   S.sodBy = Object.fromEntries(S.sods.map(s => [s.shift_id, s])); S.eodBy = Object.fromEntries(S.eods.map(e => [e.shift_id, e]));
@@ -413,10 +415,15 @@ export function editVan(plate) { const v = S.vansBy[plate] || { plate: "", activ
     sheet(`<h3>${plate ? esc(plate) : "New van"}</h3><form class="frm" id="vf">${plate ? "" : `<label class="f">Plate<input class="in" id="plate" required style="text-transform:uppercase"></label>`}<label class="f">Model<input class="in" id="model" value="${esc(v.model || "")}"></label><label class="f">Colour<input class="in" id="colour" value="${esc(v.colour || "")}"></label>
       <label class="f">WOF expires<input class="in" type="date" id="wof" value="${v.wof_due || ""}"></label><label class="f">Rego expires<input class="in" type="date" id="rego" value="${v.rego_due || ""}"></label>
       <label class="f">RUCs paid to (km)<input class="in" id="ruc" inputmode="numeric" value="${v.ruc_paid_to ?? ""}"></label><label class="f">Odometer (km)<input class="in" id="odo" inputmode="numeric" value="${v.odometer ?? ""}"></label>
+      <label class="f full">Fuel card – last 4 digits <span class="meta">(admin only)</span><input class="in mono" id="fuel4" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="e.g. 1234" value="${esc(S.fuel?.[plate] || "")}"></label>
       <label class="f full">Responsible for the monthly check (week 3)<select class="in" id="resp">${opt([["", "Main driver from the roster"], ...S.drivers.map(d => [d.id, d.name])], v.responsible || "")}</select></label>
       <label class="chk"><input type="checkbox" id="noruc" ${v.no_ruc ? "checked" : ""}>Petrol (no RUCs)</label><label class="chk"><input type="checkbox" id="woff" ${v.wof_failed ? "checked" : ""}>WOF failed</label><label class="chk"><input type="checkbox" id="active" ${v.active ? "checked" : ""}>Active</label>
       <button class="btn full" type="submit">Save</button></form>`, (bg, close) => { bg.querySelector("#vf").onsubmit = async e => { e.preventDefault(); const g = id => bg.querySelector("#" + id); const row = { plate: plate || g("plate").value.trim().toUpperCase(), name: plate || g("plate").value.trim().toUpperCase(), model: g("model").value || null, colour: g("colour").value || null, wof_due: g("wof").value || null, rego_due: g("rego").value || null, ruc_paid_to: g("ruc").value ? +g("ruc").value : null, odometer: g("odo").value ? +g("odo").value : null, odometer_at: g("odo").value && +g("odo").value !== v.odometer ? today() : v.odometer_at || null, responsible: g("resp").value || null, no_ruc: g("noruc").checked, wof_failed: g("woff").checked, active: g("active").checked };
-        const { error } = await sb.from("vans").upsert(row); if (error) return toast(error.message, "err"); close(); toast("Saved", "ok"); }; }); }
+        const f4 = g("fuel4").value.trim(); if (f4 && !/^\d{4}$/.test(f4)) return toast("Fuel card: 4 digits only", "err");
+        const { error } = await sb.from("vans").upsert(row); if (error) return toast(error.message, "err");
+        if (f4 !== (S.fuel?.[row.plate] || "")) { const r = f4 ? await sb.from("van_fuel_cards").upsert({ plate: row.plate, last4: f4, updated_at: new Date().toISOString(), updated_by: S.me.id }) : await sb.from("van_fuel_cards").delete().eq("plate", row.plate);
+          if (r.error) return toast("Van saved, fuel card not: " + r.error.message, "err"); S.fuel = { ...(S.fuel || {}), [row.plate]: f4 || undefined }; }
+        close(); toast("Saved", "ok"); }; }); }
 function wireFleet() {
   $("#vchk-rec")?.addEventListener("click", vchkForm);
   $("#van-add")?.addEventListener("click", () => editVan(""));
