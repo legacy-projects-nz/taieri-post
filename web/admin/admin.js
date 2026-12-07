@@ -362,7 +362,13 @@ function fleetTab() {
     return `<button type="button" data-vanof="${esc(v.plate)}" style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;min-height:56px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);border-left:5px solid ${c};background:var(--card);color:inherit;font:inherit;cursor:pointer"><span style="display:flex;align-items:center;gap:6px">${vanIcon(v.colour)}<b class="mono">${esc(v.plate)}</b></span><span class="meta">${esc(v.model || "")}${v.active ? "" : " · inactive"}</span><span class="meta">${!v.active ? "" : over ? "overdue" : soon ? "due soon" : "✓ all good"}</span></button>`; };
   return `${fleetAttn()}<div class="card"><h2>Vehicles<span>tap one for all its details</span></h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px">${S.vans.filter(v => v.plate !== "OTHER").sort((a, b) => (b.active - a.active) || a.plate.localeCompare(b.plate)).map(vbtn).join("")}</div>
     <button class="btn ghost sm" id="van-add" style="margin-top:8px">+ Add a van</button></div>
-    ${vchkCard()}`;
+    ${vchkCard()}${driverContacts()}`;
+}
+/* Drivers' phone and email, view only, for fleet staff (Stu). Anyone with the People area already has these there. */
+function driverContacts() {
+  if (!S.me.can("fleet") || S.me.can("people")) return "";
+  const ds = S.people.filter(p => p.role === "driver" && p.active && !p.cleared);
+  return `<div class="card" id="driver-contacts"><h2>Drivers<span>${ds.length}</span></h2><div class="list">${ds.map(p => `<div class="item"><b>${esc(p.name)}</b><div>${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^+\d]/g, ""))}">${esc(p.phone)}</a>` : `<span class="meta">no phone</span>`}</div><div style="overflow-wrap:anywhere">${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : `<span class="meta">no email</span>`}</div></div>`).join("")}</div></div>`;
 }
 /* Fleet › Needs attention: what the person on maintenance has to act on. Vans with WOF / rego / RUCs due, vehicle-check alerts still open
    (Done just clears the alert, nothing goes against a driver) and, in a fleet-check week, the vans still to check. */
