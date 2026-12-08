@@ -1,7 +1,7 @@
 // Fix posts tab: everything that was missed, late or left undone, in one place. Every item gets the same four outcomes
 // (Done / Late / Not done / Excuse), one at a time or for a whole box. The buttons and what they do live in settle.js.
 import { needsConfirm, sb, q, nzNow, today, addDays, dayName, dow, monOf, label, toMin, fmtT, fmt24, nzToIso, esc, $, $$, toast, first, ago } from "/shared/core.js";
-import { scoreFor, itemNote, STATE_LABEL, needsFix, standingOn, vchkWho } from "/shared/score.js";
+import { scoreFor, itemNote, STATE_LABEL, needsFix, standingOn, vchkWho, vanPlates } from "/shared/score.js";
 import { S, sheet, nm, weekBar, wireWeek, loadAll, render, scoreData, alertsTab, openAlerts, wireAlerts } from "/admin/admin.js";
 import { chip, eodEdit, scoreAdmin, wireScorecard } from "/admin/scorecard.js";
 import { actBtns, allBar, keyName, addKey } from "/admin/settle.js";
@@ -81,7 +81,7 @@ function vchkTodo() {
     for (const v of (S.vans || []).filter(v => v.active && v.plate !== "OTHER")) {
       if ((S.vchk || []).some(c => c.van === v.plate && c.week_start === wk) || dec.has(`vchk|${wk}|${v.plate}`)) continue;
       if (who === "fleet") { out.push({ wk, van: v.plate, drv: R.vchkFleet || "ST" }); continue; }
-      const sh = S.shifts.filter(s => s.van === v.plate && s.driver && s.day >= wk && s.day <= addDays(wk, 6) && s.day <= t); if (!sh.length) continue;
+      const sh = S.shifts.filter(s => vanPlates(s).includes(v.plate) && s.driver && s.day >= wk && s.day <= addDays(wk, 6) && s.day <= t); if (!sh.length) continue;
       const cnt = {}; for (const s of sh) cnt[s.driver] = (cnt[s.driver] || 0) + 1; const drv = v.responsible || Object.entries(cnt).sort((a, b) => b[1] - a[1])[0][0];
       out.push({ wk, van: v.plate, drv });
     }

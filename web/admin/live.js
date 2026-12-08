@@ -1,6 +1,6 @@
 // Live board: what is happening right now — shift right now, add-ons right now, available drivers & vans, unpaid breaks, live feed and the map.
 import { sb, q, nzNow, today, addDays, dow, dayName, monOf, label, toMin, fmtT, fmtTs, fmtTime, ago, esc, $, $$, toast, pill, first, col, pct, isSort, avg, sum } from "/shared/core.js";
-import { sodStart, scoreFor, fortnight, itemNote, STATE_LABEL, effCalc, ownerBreakHrs, band, fortnightBand, payBand, money, dayShifts, segTimes, addName, meetRule, meetOn, XT_KINDS, extraMins } from "/shared/score.js";
+import { sodStart, scoreFor, fortnight, itemNote, STATE_LABEL, effCalc, ownerBreakHrs, band, fortnightBand, payBand, money, dayShifts, segTimes, vanLegs, vanTxt, addName, meetRule, meetOn, XT_KINDS, extraMins } from "/shared/score.js";
 import { S, sheet, opt, nm, fnm, loadAll, render, scoreData, alertRow, fn, teamRange, rangeBar, teamStats } from "/admin/admin.js";
 import { itemKeyFor } from "/admin/detail.js";
 import { actBtns, addMark } from "/admin/settle.js";
@@ -41,7 +41,7 @@ function availCard(day, n) {
   const sh = S.shifts.filter(s => s.day === day && s.driver && s.run !== "BU").map(s => ({ s, ...segTimes(s, S.runsBy) })).filter(x => x.st != null);
   const isT = day === n.date; const fT = toMin(S.avFrom), tT = toMin(S.avTo); const nowM = Math.max(isT && fT == null ? n.min : 0, fT ?? 0); const endM = tT ?? 1440;
   const live = w => w.map(([a, e]) => [Math.max(a, nowM), Math.min(e, endM)]).filter(([a, e]) => e - a >= 60);
-  const vans = (S.vans || []).filter(v => v.active && v.plate !== "OTHER").map(v => { const busy = sh.filter(x => x.s.van === v.plate).map(x => [x.st, x.en ?? x.st]); const w = live(gaps(busy, 300, 1080)); return { v, w, unused: !busy.length }; }).filter(x => x.w.length);
+  const vans = (S.vans || []).filter(v => v.active && v.plate !== "OTHER").map(v => { const busy = sh.flatMap(x => vanLegs(x.s, S.runsBy)).filter(l => l.van === v.plate && l.st != null).map(l => [l.st, l.en ?? l.st]); const w = live(gaps(busy, 300, 1080)); return { v, w, unused: !busy.length }; }).filter(x => x.w.length);
   const off = id => (S.leave || []).some(l => l.driver === id && l.status === "approved" && day >= l.date_from && day <= l.date_to);
   const drv = S.drivers.filter(d => d.role === "driver" && !AV_SKIP.has(d.id) && !off(d.id)).map(d => { const busy = sh.filter(x => x.s.driver === d.id).map(x => [x.st, x.en ?? x.st]); const w = live(gaps(busy, 360, 1020)); return { d, w, off: !busy.length }; }).filter(x => x.w.length).sort((a, b) => b.w.reduce((t, [x, y]) => t + y - x, 0) - a.w.reduce((t, [x, y]) => t + y - x, 0));
   const win = w => w.map(([a, e]) => `${fmtT(a)}–${fmtT(e)} <span class="meta">(${hrs(e - a)})</span>`).join(", ");
@@ -132,7 +132,7 @@ function addonBoard(day, n) {
       chips.push(`<span class="chip ${cls}" title="${esc(a.name)}">${esc(a.short || a.name)}${txt ? ` <span style="font-weight:500">${esc(txt)}</span>` : ""}</span>`); }
     if (!chips.length) continue;
     const nd = chips.filter(c => c.includes('class="chip ok"')).length;
-    rows.push(`<div class="item clk ${chips.some(c => c.includes('chip miss')) ? "crit" : nd === chips.length ? "done" : ""}" data-task="${s.id}" title="Tap for the plan, history and the driver's day"><div class="row" style="justify-content:space-between"><b>${esc(s.run)} · ${esc(nm(s.driver))}</b><span class="meta">${st != null ? `${fmtT(st)}–${fmtT(en)}` : ""}${s.van ? ` · ${esc(s.van)}` : ""} · ${nd}/${chips.length} done</span></div><div class="row" style="gap:3px">${chips.join("")}</div></div>`);
+    rows.push(`<div class="item clk ${chips.some(c => c.includes('chip miss')) ? "crit" : nd === chips.length ? "done" : ""}" data-task="${s.id}" title="Tap for the plan, history and the driver's day"><div class="row" style="justify-content:space-between"><b>${esc(s.run)} · ${esc(nm(s.driver))}</b><span class="meta">${st != null ? `${fmtT(st)}–${fmtT(en)}` : ""}${s.van ? ` · ${esc(vanTxt(s))}` : ""} · ${nd}/${chips.length} done</span></div><div class="row" style="gap:3px">${chips.join("")}</div></div>`);
   }
   if (!rows.length) return "";
   return `<div class="card ${missed ? "hot" : ""}"><h2>Add-ons &amp; timings · ${isT ? "today" : label(day)}<span>${done}/${tot} done${missed ? ` · <b class="c-crit">${missed} missed</b>` : ""} · green ✓ as each driver taps Done · tap a run for the detail</span></h2><div class="list">${rows.join("")}</div></div>`;

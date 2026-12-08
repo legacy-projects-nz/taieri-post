@@ -54,6 +54,14 @@ export function segTimes(s, runsBy) {
   if (st == null && w) st = toMin(w[0][0]); if (en == null && w) en = toMin(w[0][1]);
   return { st, en };
 }
+/** Vehicle changes part-way through a shift (max 2): shifts.van_changes = [{ van, at: "HH:MM" }], in time order. Needs a starting van. */
+export const vanChanges = s => s?.van && Array.isArray(s.van_changes) ? s.van_changes.filter(c => c?.van && toMin(c.at) != null) : [];
+/** every vehicle on a shift with the minutes it's used: [{ van, st, en, chg }] (chg = taken over part-way) */
+export function vanLegs(s, runsBy) { if (!s?.van) return []; const { st, en } = segTimes(s, runsBy); const L = [{ van: s.van, st, en }];
+  for (const c of vanChanges(s)) { const m = toMin(c.at); L[L.length - 1].en = m; L.push({ van: c.van, st: m, en: en == null ? m : Math.max(en, m), chg: true }); } return L; }
+export const vanPlates = s => s?.van ? [...new Set([s.van, ...vanChanges(s).map(c => c.van)])] : [];
+/** "ABC123" or "ABC123 → DEF456 10:30am" */
+export const vanTxt = s => s?.van ? [s.van, ...vanChanges(s).map(c => `${c.van} ${fmtT(toMin(c.at))}`)].join(" → ") : "";
 /** Group a driver's shifts into days: {day, segs:[{shift, st, en, sort}], start, end, hours} */
 /** off for the whole day on approved leave (sick, annual…): no SOD / EOD / tasks are due that day */
 export const onLeave = (leave, driver, day) => (leave || []).some(l => l.driver === driver && l.status === "approved" && (l.part || "full") === "full" && l.date_from <= day && l.date_to >= day);

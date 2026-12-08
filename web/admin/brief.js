@@ -3,7 +3,7 @@
 // The driver app pops it up until they tap "I've read it"; message_recipients.confirmed_at is the record.
 // Live shows a "Roster read" button on Sundays (and Monday until everyone has read it).
 import { sb, q, nzNow, today, addDays, dow, monOf, label, toMin, fmtT, fmtTs, esc, $, toast, first, briefHtml } from "/shared/core.js";
-import { segTimes } from "/shared/score.js";
+import { segTimes, vanLegs, vanChanges } from "/shared/score.js";
 import { S, sheet, nm, fnm, loadAll, render, fn } from "/admin/admin.js";
 
 const WH_PEOPLE = new Set(["dmudmnk49", "dmudmybov"]);   // James M and Allan only get the West Harbour delivery standards
@@ -21,11 +21,11 @@ function ownPart(wk, d) {
   const W = weekOf(wk); const tm = s => segTimes(s, S.runsBy); const out = [];
   const vans = [];
   for (const s of W.filter(x => x.driver === d && x.run !== "BU" && x.van).sort((a, b) => a.day.localeCompare(b.day) || (tm(a).st ?? 0) - (tm(b).st ?? 0))) {
-    const mine = tm(s); const others = W.filter(o => o.day === s.day && o.van === s.van && o.driver !== d && o.run !== "BU");
-    for (const o of others) { const t = tm(o);
-      if (t.en != null && mine.st != null && t.en <= mine.st + 5) vans.push(`**${label(s.day)}:** ${s.van} comes from ${fnm(o.driver)} (${o.run}, back by ${fmtT(t.en)}) for your ${s.run} at ${fmtT(mine.st)}.`);
-      else if (t.st != null && mine.en != null && t.st >= mine.en - 5) vans.push(`**${label(s.day)}:** have ${s.van} back, clean, with the keys and scanner in the cupboard, by ${fmtT(t.st)}. ${fnm(o.driver)} takes it for ${o.run}.`);
-      else vans.push(`**${label(s.day)}:** ${s.van} is also down for ${fnm(o.driver)} (${o.run}). Check with Jeremy.`); } }
+    for (const c of vanChanges(s)) vans.push(`**${label(s.day)}:** change to ${c.van} at ${fmtT(toMin(c.at))} on your ${s.run}.`);
+    for (const mine of vanLegs(s, S.runsBy)) for (const [o, t] of W.filter(o => o.day === s.day && o.driver !== d && o.run !== "BU").flatMap(o => vanLegs(o, S.runsBy).filter(l => l.van === mine.van).map(l => [o, l]))) {
+      if (t.en != null && mine.st != null && t.en <= mine.st + 5) vans.push(`**${label(s.day)}:** ${mine.van} comes from ${fnm(o.driver)} (${o.run}, back by ${fmtT(t.en)}) for your ${s.run} at ${fmtT(mine.st)}.`);
+      else if (t.st != null && mine.en != null && t.st >= mine.en - 5) vans.push(`**${label(s.day)}:** have ${mine.van} back, clean, with the keys and scanner in the cupboard, by ${fmtT(t.st)}. ${fnm(o.driver)} takes it for ${o.run}.`);
+      else vans.push(`**${label(s.day)}:** ${mine.van} is also down for ${fnm(o.driver)} (${o.run}). Check with Jeremy.`); } }
   if (vans.length) out.push("## Van hand-overs", ...vans.map(v => "- " + v));
   const bu = W.filter(x => x.driver === d && x.run === "BU").sort((a, b) => a.day.localeCompare(b.day));
   if (bu.length) out.push("## Your back-up days", ...bu.map(s => { const t = tm(s); return `- **${label(s.day)}:** ${t.st != null ? `${fmtT(t.st)}–${fmtT(t.en)}` : "all day"}, ${s.bu_kind === "committed" ? "compulsory" : "non-compulsory"}`; }));

@@ -3,7 +3,7 @@ import { briefHtml, needsConfirm, shrinkPhoto, DEMO, sb, q, me, nzNow, today, ad
 import { requireUser } from "/shared/auth.js";
 import { VAPID_PUBLIC } from "/shared/config.js";
 import { resetDemo, newRuns } from "/shared/demo.js";
-import { onLeave, vchkWho, cfg, dayShifts, itemsFor, scoreFor, fortnight, itemNote, STATE_LABEL, addName, NET, PICKUP_RUNS, LEG_RUNS, effCalc, setEvidence, setAddonNames, meetRule, meetOn, needsFix, sortExp, XT_KINDS, extraMins, mailRun, autoStops, runStopRatio, tdtEstimate, sodStart, ownerBreakHrs, standingOn } from "/shared/score.js";
+import { onLeave, vchkWho, cfg, dayShifts, itemsFor, scoreFor, fortnight, itemNote, STATE_LABEL, addName, NET, PICKUP_RUNS, LEG_RUNS, effCalc, setEvidence, setAddonNames, meetRule, meetOn, needsFix, sortExp, XT_KINDS, extraMins, mailRun, autoStops, runStopRatio, tdtEstimate, sodStart, ownerBreakHrs, standingOn, vanLegs, vanPlates, vanTxt } from "/shared/score.js";
 
 const app = $("#app");
 const S = { me: null, set: {}, C: null, runs: [], runsBy: {}, vans: {}, addons: [], rules: [], people: {}, shifts: [], sods: [], eods: [], marks: [], entries: [], feed: [], changes: [], acks: [], msgs: [], leave: [], alerts: [], loc: null, gotit: {}, login: {} };
@@ -90,7 +90,7 @@ async function loadAllNow() {
   ]);
   // Van use: people Jeremy picks (settings.van_use) see who's on which van for RAM, TUA and Flyer, today and the next few days
   const vu = vanUse(set);
-  S.vanUse = vu ? await soft(sb.from("shifts").select("id,day,run,driver,trainee,van,start_at").in("run", vu.runs).gte("day", t).lte("day", addDays(t, 6)).order("day"), []) : null;
+  S.vanUse = vu ? await soft(sb.from("shifts").select("id,day,run,driver,trainee,van,van_changes,start_at").in("run", vu.runs).gte("day", t).lte("day", addDays(t, 6)).order("day"), []) : null;
   // Mail tray helpers (settings rules.mailHelpers, e.g. Liam: TUA, Flyer, RAM): today's shifts on those runs, to take their mail tray photos
   const mh = S.C.rules.mailHelpers?.[m];
   S.caroseDays = new Set((await soft(sb.from("shifts").select("day").eq("run", "CAROSE").not("driver", "is", null).gte("day", addDays(t, -56)).lte("day", addDays(t, 13)), [])).map(z => z.day));
@@ -525,11 +525,13 @@ const scopeOf = (code, day) => S.caroseDays?.has(day) ? ({ PCB: "Port only", RSB
 const runNameDay = (code, day) => { const sc = scopeOf(code, day); return runName(code) + (sc ? ` · ${sc}` : ""); };
 function runName(code) { const r = S.runsBy[code]; const fc = S.C.runCodes[code]; return r ? `${r.name}${fc ? ` (${fc})` : ""}` : code; }
 const VAN_SVG = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 6.5A1.5 1.5 0 0 1 4.5 5H14l4.2 4.2H20a1 1 0 0 1 1 1V16a1 1 0 0 1-1 1h-1.3a2.5 2.5 0 0 1-4.9 0H9.7a2.5 2.5 0 0 1-4.9 0H4a1 1 0 0 1-1-1V6.5Zm10.6.5H5v4h12.2L13.6 7ZM7.25 18a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5Zm9.5 0a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5Z"/></svg>`;
-const vanChips = D => [...new Set(D.segs.map(x => x.shift.van).filter(Boolean))].map(p => `<span class="tag van">${VAN_SVG}${esc(p)}</span>`).join("");
+const vanChip = l => `<span class="tag van${l.chg ? " chg" : ""}">${VAN_SVG}${l.chg ? "→ " : ""}${esc(l.van)}${l.chg ? ` ${fmtT(l.st)}` : ""}</span>`;
+// the day's vans in order; a change part-way through a shift shows the time (a run that carries on in the same van isn't repeated)
+const vanChips = D => D.segs.flatMap(x => vanLegs(x.shift, S.runsBy)).filter((l, i, L) => l.chg || (L[i - 1]?.chg && L[i - 1].van !== l.van) || !L.slice(0, i).some(o => o.van === l.van)).map(vanChip).join("");
 function segRow(x, day, n, isToday, tasks = true) {
   const code = x.shift.run; const r = S.runsBy[code];
   if (!tasks) { const act = isToday ? segActions(x, day, n) : ""; const one = (S.days[day]?.segs.length || 0) < 2; return `<div class="seg clk" data-dayv="${day}" title="Tap for the full day">${one ? "" : `<div class="tm">${fmtT(x.st)}–${fmtT(x.en)}</div>`}<div class="rn">${x.sort ? (x.lab ? esc(x.lab) : `Sort: ${esc(r?.name || r?.label || "Sort")}`) : `${esc(code)}: ${esc(runNameDay(code, day))}`}${x.shift.trainee ? ` <span class="tag tr">${x.shift.trainee_kind === "second" ? "support" : "training"} ${esc(first(S.people[x.shift.trainee]?.name || ""))}</span>` : ""}${act}</div></div>`; }
-  const tags = [x.shift.van ? `<span class="tag van"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 6.5A1.5 1.5 0 0 1 4.5 5H14l4.2 4.2H20a1 1 0 0 1 1 1V16a1 1 0 0 1-1 1h-1.3a2.5 2.5 0 0 1-4.9 0H9.7a2.5 2.5 0 0 1-4.9 0H4a1 1 0 0 1-1-1V6.5Zm10.6.5H5v4h12.2L13.6 7ZM7.25 18a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5Zm9.5 0a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5Z"/></svg>${esc(x.shift.van)}</span>` : "", x.shift.trainee ? `<span class="tag tr">${x.shift.trainee_kind === "second" ? "support" : "training"} ${esc(first(S.people[x.shift.trainee]?.name || ""))}</span>` : "", ...(tasks ? (x.shift.addons || []).map(a => `<span class="tag">+ ${esc(addName(a))}</span>`) : [])].join("");
+  const tags = [vanLegs(x.shift, S.runsBy).map(vanChip).join(""), x.shift.trainee ? `<span class="tag tr">${x.shift.trainee_kind === "second" ? "support" : "training"} ${esc(first(S.people[x.shift.trainee]?.name || ""))}</span>` : "", ...(tasks ? (x.shift.addons || []).map(a => `<span class="tag">+ ${esc(addName(a))}</span>`) : [])].join("");
   const tw = x.sort || !tasks ? "" : timingRows(x, day, isToday ? n.min : null);
   const act = isToday ? segActions(x, day, n) : "";
   return `<div class="seg clk" data-dayv="${day}" title="Tap for the full day"><div class="tm">${fmtT(x.st)} – ${fmtT(x.en)}</div><div class="rn">${x.sort ? esc(x.lab || r?.label || "Sort") : `${esc(code)}<span class="sub">${esc(runNameDay(code, day))}</span>`}<div class="tags">${tags}</div>${tw}${act}</div></div>`;
@@ -636,7 +638,7 @@ function vanUseCard() {
   const nm = id => id ? esc(first(S.people[id]?.name || id)) : `<span class="c-crit">unassigned</span>`;
   const rl = c => esc(S.runsBy[c]?.label || S.runsBy[c]?.name || c);
   const block = d => { const rows = runs.map(r => { const ss = S.vanUse.filter(s => s.day === d && s.run === r); if (!ss.length) return ""; return ss.map(s => {
-      return `<tr><td><b>${rl(r)}</b>${s.start_at ? `<div class="meta">${fmtT(toMin(s.start_at))}</div>` : ""}</td><td>${nm(s.driver)}${s.trainee ? `<div class="meta">+ ${nm(s.trainee)}</div>` : ""}</td><td>${s.van ? `<button class="plate clk" data-vanv="${esc(s.van)}" style="background:none;cursor:pointer">${esc(s.van)}</button>` : `<span class="c-crit">no van</span>`}</td></tr>`; }).join(""); }).join("");
+      return `<tr><td><b>${rl(r)}</b>${s.start_at ? `<div class="meta">${fmtT(toMin(s.start_at))}</div>` : ""}</td><td>${nm(s.driver)}${s.trainee ? `<div class="meta">+ ${nm(s.trainee)}</div>` : ""}</td><td>${s.van ? `<button class="plate clk" data-vanv="${esc(s.van)}" style="background:none;cursor:pointer">${esc(s.van)}</button>${vanLegs(s, S.runsBy).filter(l => l.chg).map(l => `<div><button class="plate clk" data-vanv="${esc(l.van)}" style="background:none;cursor:pointer">${esc(l.van)}</button> <span class="meta">from ${fmtT(l.st)}</span></div>`).join("")}` : `<span class="c-crit">no van</span>`}</td></tr>`; }).join(""); }).join("");
     return `<div class="meta mono" style="margin:8px 0 4px">${d === t ? "TODAY" : esc(label(d)).toUpperCase()}</div>${rows ? `<table class="dt"><tr><th>Run</th><th>Driver</th><th>Van</th></tr>${rows}</table>` : `<p class="hint" style="margin:0">Nothing rostered.</p>`}`; };
   return `<div class="card" id="vanuse"><h2>Van use<span>${runs.map(rl).join(" · ")}</span></h2>${shown.map(block).join("")}</div>`;
 }
@@ -646,7 +648,7 @@ function vanCard(T, N) {
 }
 function vanInner(src) {
   if (!src || !src.segs.some(x => x.shift.van)) return `<p class="hint">No van rostered yet.</p>`;
-  const plates = [...new Set(src.segs.map(x => x.shift.van).filter(Boolean))];
+  const plates = [...new Set(src.segs.flatMap(x => vanPlates(x.shift)))];
   const st = (d, soonDays = 14) => { if (!d) return ["unknown", "not on file"]; const n = Math.round((new Date(d) - new Date(today())) / 86400000); return n < 0 ? ["crit", "overdue"] : n <= soonDays ? ["warn", `due in ${n}d`] : ["ok", "✓"]; };
   return `${plates.map(p => { const v = S.vans[p] || {}; const w = st(v.wof_due), r = st(v.rego_due); let ruc = ["unknown", "not on file"], rtxt = "";
     if (v.no_ruc) { ruc = ["ok", "✓"]; rtxt = "not needed (petrol)"; } else if (v.ruc_paid_to) { const left = v.odometer ? v.ruc_paid_to - v.odometer : null; rtxt = `paid to ${v.ruc_paid_to.toLocaleString()} km${left != null ? ` · ${left.toLocaleString()} km left` : ""}`; ruc = left == null ? ["ok", "✓"] : left <= 0 ? ["crit", "overdue"] : left <= (S.C.rules.rucSoonKm || 1000) ? ["warn", "low"] : ["ok", "✓"]; }
@@ -659,7 +661,7 @@ function shiftsCard(t) {
   const trTxt = s => { const w = first(S.people[s.driver]?.name || ""); const m = (s.note || "").match(/(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s*[–-]\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm))/i); return { t: `Training · ${esc(s.run)}${w ? ` with ${esc(w)}` : ""}${s.van ? ` · ${esc(s.van)}` : ""}`, h: m ? `${m[1]}–${m[2]}` : `${fmtT(toMin(s.start_at))}–${fmtT(toMin(s.end_at))}` }; };
   const has = d => !!S.days[d] || trOf(d).length > 0;
   const row = d => { const D = S.days[d]; const hol = S.C.holidays[d]; const isT = d === t; const tr = trOf(d).map(trTxt);
-    const own = D ? D.segs.map(x => x.sort ? esc(S.runsBy[x.shift.run]?.label || "Sort") : `${esc(x.shift.run)}${x.shift.van ? ` · ${esc(x.shift.van)}` : ""}`).join(" → ") : "";
+    const own = D ? D.segs.map(x => x.sort ? esc(S.runsBy[x.shift.run]?.label || "Sort") : `${esc(x.shift.run)}${x.shift.van ? ` · ${esc(vanTxt(x.shift))}` : ""}`).join(" → ") : "";
     const txt = hol ? esc(hol.name) : [own, ...tr.map(z => z.t)].filter(Boolean).join(" → ") || "Off";
     const hrs = D ? `${fmtT(D.start)}–${fmtT(D.end)}` : tr.map(z => z.h).join(", ");
     return `<div class="day ${D ? "clk" : tr.length ? "" : "off"} ${isT ? "todayrow" : ""}" ${D ? `data-dayv="${d}" title="Tap for the detail"` : ""}><div class="dl">${label(d).slice(0, 6)}</div><div>${txt}</div><div class="dh">${hrs}</div></div>`; };
@@ -978,7 +980,7 @@ function editAccess() {
    Anything in a group that becomes due (or has something to confirm) moves up into the main area. ---------- */
 function vchkDue() {   // monthly: week 3 of the month only. Vans I've driven this week (or look after) with no check yet; shows from Thursday (due 5pm)
   const t = today(); const wk = monOf(t); const day = S.C?.rules?.vchkDay || 4; if (vchkWho(wk) !== "drivers" || dow(t) + 1 < day) return null;
-  const vans = new Set(S.shifts.filter(s => s.driver === S.me.id && s.day >= wk && s.day <= t && s.van).map(s => s.van));
+  const vans = new Set(S.shifts.filter(s => s.driver === S.me.id && s.day >= wk && s.day <= t && s.van).flatMap(vanPlates));
   for (const [p, v] of Object.entries(S.vans || {})) if (v?.responsible === S.me.id) vans.add(p);
   vans.delete("OTHER"); const left = [...vans].filter(p => !(S.vchk || []).some(c => c.van === p && c.week_start === wk)); if (!left.length) return null;
   const late = dow(t) + 1 > day || nzNow().min >= (toMin(S.C?.rules?.vchkTime || "17:00") ?? 1020);
@@ -1020,7 +1022,7 @@ function layout(T, t, n, nextDay, dayDone) {
 function shiftSum(t, N) {
   const wk = monOf(t), end = addDays(wk, 6); const mine = S.shifts.filter(s => s.driver === S.me.id && s.day >= wk && s.day <= end && s.run !== "BU");
   const days = new Set(mine.map(s => s.day)); const left = new Set(mine.filter(s => s.day > t).map(s => s.day));
-  const runs = N ? [...new Set(N.segs.map(x => x.shift.run))].join(" · ") : ""; const vans = N ? [...new Set(N.segs.map(x => x.shift.van).filter(Boolean))].join(", ") : "";
+  const runs = N ? [...new Set(N.segs.map(x => x.shift.run))].join(" · ") : ""; const vans = N ? [...new Set(N.segs.map(x => vanTxt(x.shift)).filter(Boolean))].join(", ") : "";
   const lv = (S.leave || []).filter(l => l.driver === S.me.id && l.status === "pending").length;
   const unread = (S.msgs || []).filter(m => !m.read_at).length;
   return [
@@ -1526,7 +1528,7 @@ const dayAt = d => d && d < today() ? new Date(d + "T12:00:00+13:00").toISOStrin
 const dayPick = id => `<label class="f full">Date<input class="in" type="date" id="${id}" value="${today()}" max="${today()}" min="${addDays(today(), -30)}" required></label>`;
 const lastWash = plate => (S.washes || []).filter(w => w.van === plate).sort((a, b) => b.at.localeCompare(a.at))[0];
 function vanWashForm(plate) {
-  const n = nzNow(); const T = S.days[n.date]; const plates = [...new Set([...(T ? T.segs.map(x => x.shift.van) : []), ...S.shifts.filter(s => s.day <= n.date).sort((a, b) => b.day.localeCompare(a.day)).map(s => s.van)].filter(Boolean))];
+  const n = nzNow(); const T = S.days[n.date]; const plates = [...new Set([...(T ? T.segs.flatMap(x => vanPlates(x.shift)) : []), ...S.shifts.filter(s => s.day <= n.date).sort((a, b) => b.day.localeCompare(a.day)).flatMap(vanPlates)].filter(Boolean))];
   const pick = plate || plates[0]; const all = [...plates, ...Object.keys(S.vans).filter(p => !plates.includes(p) && p !== "OTHER")];
   const lw = p => { const w = lastWash(p); return w ? `Last washed ${label(nzNow(new Date(w.at)).date)}` : "No wash recorded yet"; };
   sheet(`<h3>🧽 Van washed</h3><form class="frm" id="wf"><label class="f full">Van<select class="in" id="wvan">${opt(all.map(p => [p, p]), pick)}</select></label><p class="meta full" id="wlast">${esc(lw(pick))}</p>${dayPick("wday")}<label class="f full">Note (optional)<input class="in" id="wnote" placeholder="e.g. inside and out"></label><button class="btn full" type="submit">Record wash</button></form>`, (bg, close) => {
@@ -1537,7 +1539,7 @@ function vanWashForm(plate) {
   });
 }
 function vehicleCheckForm() {
-  const n = nzNow(); const T = S.days[n.date]; const plates = [...new Set([...(T ? T.segs.map(x => x.shift.van) : []), ...S.shifts.filter(s => s.day <= n.date).sort((a, b) => b.day.localeCompare(a.day)).map(s => s.van)].filter(Boolean))];
+  const n = nzNow(); const T = S.days[n.date]; const plates = [...new Set([...(T ? T.segs.flatMap(x => vanPlates(x.shift)) : []), ...S.shifts.filter(s => s.day <= n.date).sort((a, b) => b.day.localeCompare(a.day)).flatMap(vanPlates)].filter(Boolean))];
   sheet(`<h3 class="lbl">Monthly vehicle check ${ib("vcheck")}</h3><p class="meta">Week 3 of the month · due Thursday 5pm · 4 photos</p>
     <form class="frm" id="vf"><label class="f full">Van<select class="in" id="van">${opt([...plates, ...Object.keys(S.vans).filter(p => !plates.includes(p) && p !== "OTHER")].map(p => [p, p]), plates[0])}</select></label>${dayPick("vday")}
     <label class="f">Odometer (km)<input class="in" id="odo" inputmode="numeric" required></label><label class="f">RUCs left (km)<input class="in" id="ruc" inputmode="numeric" placeholder="blank if petrol"></label>
@@ -1608,7 +1610,7 @@ function daySheet(day) {
   const ackBy = Object.fromEntries(S.acks.map(a => [a.item_id, a])); const ch = S.changes.filter(i => i.day === day); const ents = S.entries.filter(x => x.day === day && x.show_driver); const lv = S.leave.filter(l => (l.status === "approved" || l.status === "pending") && day >= l.date_from && day <= l.date_to);
   const stat = hol?.name || statDays(+day.slice(0, 4))[day];
   const segs = D ? showSegs(D).map(x => { const code = x.shift.run; const r = S.runsBy[code]; const win = x.sort ? "" : timingRows(x, day, isT ? n.min : null);
-    return `<div class="seg"><div class="tm">${fmtT(x.st)} – ${fmtT(x.en)}</div><div class="rn">${x.sort ? esc(x.lab || r?.label || "Sort") : `${esc(code)}<span class="sub">${esc(runNameDay(code, day))}</span>`}<div class="tags">${x.shift.van ? `<button class="tag van" data-vanv="${esc(x.shift.van)}" style="border:0;cursor:pointer">${esc(x.shift.van)}</button>` : ""}${x.shift.trainee ? `<span class="tag tr">${x.shift.trainee_kind === "second" ? "support" : "training"} ${esc(first(S.people[x.shift.trainee]?.name || ""))}</span>` : ""}${(x.shift.addons || []).map(a => `<span class="tag">+ ${esc(S.addons.find(z => z.id === a)?.name || addName(a))}${x.shift.done?.[a] ? ` ✓ ${fmtTime(x.shift.done[a])}` : x.shift.plan?.[a] ? ` ~${fmtT(toMin(x.shift.plan[a]))}` : ""}</span>`).join("")}</div>${x.shift.note ? `<div class="meta">${esc(x.shift.note)}</div>` : ""}${win}
+    return `<div class="seg"><div class="tm">${fmtT(x.st)} – ${fmtT(x.en)}</div><div class="rn">${x.sort ? esc(x.lab || r?.label || "Sort") : `${esc(code)}<span class="sub">${esc(runNameDay(code, day))}</span>`}<div class="tags">${vanLegs(x.shift, S.runsBy).map(l => `<button class="tag van" data-vanv="${esc(l.van)}" style="border:0;cursor:pointer">${l.chg ? "→ " : ""}${esc(l.van)}${l.chg ? ` ${fmtT(l.st)}` : ""}</button>`).join("")}${x.shift.trainee ? `<span class="tag tr">${x.shift.trainee_kind === "second" ? "support" : "training"} ${esc(first(S.people[x.shift.trainee]?.name || ""))}</span>` : ""}${(x.shift.addons || []).map(a => `<span class="tag">+ ${esc(S.addons.find(z => z.id === a)?.name || addName(a))}${x.shift.done?.[a] ? ` ✓ ${fmtTime(x.shift.done[a])}` : x.shift.plan?.[a] ? ` ~${fmtT(toMin(x.shift.plan[a]))}` : ""}</span>`).join("")}</div>${x.shift.note ? `<div class="meta">${esc(x.shift.note)}</div>` : ""}${win}
       ${past ? (x.sort ? (x.eod ? `<div class="meta c-ok">✓ sort finished ${fmtTime(x.eod.sent_at)}</div>` : "") : x.eod ? `<div class="meta c-ok">✓ EOD ${fmtTime(x.eod.sent_at)}${x.eod.finish_time ? ` · finished ${fmtT(toMin(x.eod.finish_time))}` : ""}${x.eod.parcels != null ? ` · ${x.eod.parcels} ${NET(code) === "tge" ? "deliveries" : "parcels"}` : ""}${x.eod.stops != null ? ` · ${x.eod.stops} ${NET(code) === "tge" ? "jobs" : "stops"}` : ""}${x.eod.edited_at ? " · edited" : ""}</div>${rawRow(x.eod)}${canEditEod(day) ? `<button class="btn ghost sm" data-eodedit="${x.shift.id}" data-sort="${x.sort ? 1 : ""}">Edit EOD</button>` : ""}` : `<div class="meta c-crit">No EOD for this run</div>${!S.viewAs ? `<button class="btn accent sm" data-eodv="${x.shift.id}">Post it now</button>` : ""}`) : ""}</div></div>`; }).join("") : "";
   const sodSeg = D?.segs.find(x => x.sod);
   sheet(`<h3>${label(day, true)}${isT ? " · today" : ""}</h3><p class="meta">${stat ? `${esc(stat)} (stat day) · ` : ""}${D ? `${fmtT(D.start)} – ${fmtT(D.end)} · ${D.hours} h rostered` : lv.some(l => l.status === "approved") ? (lv.some(l => l.type === "sick") ? "Off sick" : "On leave") : "Day off"}${e && !e.pending ? ` · efficiency <b class="c-${col(Math.min(100, e.v))}">${Math.round(e.v)}%</b>` : ""}</p>
@@ -1623,7 +1625,7 @@ function daySheet(day) {
     ${lv.length ? `<h4>Leave</h4><div class="list">${lv.map(l => `<div class="item ${l.status === "approved" ? "ok" : "warn"} clk" data-leavev="${l.id}">${esc(LEAVE_T[l.type] || l.type)}${l.part && l.part !== "full" ? ` · ${l.part === "AM" ? "morning" : "afternoon"}` : ""} · ${l.status === "approved" ? "approved" : "waiting for approval"}</div>`).join("")}</div>` : ""}`, null, { wide: true });
 }
 function vanSheet(plate) {
-  const v = S.vans[plate] || {}; const t = today(); const mine = S.vchk.filter(c => c.van === plate); const use = S.shifts.filter(s => s.van === plate).sort((a, b) => b.day.localeCompare(a.day)).slice(0, 14);
+  const v = S.vans[plate] || {}; const t = today(); const mine = S.vchk.filter(c => c.van === plate); const use = S.shifts.filter(s => vanPlates(s).includes(plate)).sort((a, b) => b.day.localeCompare(a.day)).slice(0, 14);
   const dd = d => d ? Math.round((new Date(d) - new Date(t)) / 86400000) : null; const st = d => { const n = dd(d); return n == null ? pill("not on file", "grey") : n < 0 ? pill("overdue", "crit") : n <= 14 ? pill(`due in ${n}d`, "warn") : pill("✓", "ok"); };
   const left = !v.no_ruc && v.ruc_paid_to && v.odometer ? v.ruc_paid_to - v.odometer : null;
   sheet(`<h3><span class="plate">${esc(plate)}</span> ${esc(v.model || "")}</h3><p class="meta">${esc([v.make, v.colour].filter(Boolean).join(" · "))}</p>
