@@ -658,7 +658,7 @@ function vanInner(src) {
 function shiftsCard(t) {
   const mon = monOf(t); const nextMon = addDays(mon, 7);
   const trOf = d => (S.trainee || []).filter(s => s.day === d);
-  const trTxt = s => { const w = first(S.people[s.driver]?.name || ""); const m = (s.note || "").match(/(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s*[–-]\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm))/i); return { t: `Training · ${esc(s.run)}${w ? ` with ${esc(w)}` : ""}${s.van ? ` · ${esc(s.van)}` : ""}`, h: m ? `${m[1]}–${m[2]}` : `${fmtT(toMin(s.start_at))}–${fmtT(toMin(s.end_at))}` }; };
+  const trTxt = s => { const w = first(S.people[s.driver]?.name || ""); const m = (s.note || "").match(/(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s*[–-]\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm))/i); return { t: `${s.trainee_kind === "second" ? "Support" : "Training"} · ${esc(isSort(s.run) ? S.runsBy[s.run]?.label || "Sort" : s.run)}${w ? ` with ${esc(w)}` : ""}${s.van ? ` · ${esc(s.van)}` : ""}`, h: m ? `${m[1]}–${m[2]}` : `${fmtT(toMin(s.start_at))}–${fmtT(toMin(s.end_at))}` }; };
   const has = d => !!S.days[d] || trOf(d).length > 0;
   const row = d => { const D = S.days[d]; const hol = S.C.holidays[d]; const isT = d === t; const tr = trOf(d).map(trTxt);
     const own = D ? D.segs.map(x => x.sort ? esc(S.runsBy[x.shift.run]?.label || "Sort") : `${esc(x.shift.run)}${x.shift.van ? ` · ${esc(vanTxt(x.shift))}` : ""}`).join(" → ") : "";
