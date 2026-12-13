@@ -33,7 +33,11 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute)}
 .card{background:var(--card);border:1px solid var(--rule);border-radius:5px;padding:9px 10px;margin-bottom:6px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:start;cursor:grab}
 .signal .card{border-left:3px solid var(--teal)}
 .card .t{font-size:15px;overflow-wrap:anywhere}
-.card .b{font-size:12px;color:var(--mute)}
+.card .b{font-size:12px;color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.due{font:600 12px Inter,sans-serif;color:var(--mute);background:none;border:0;padding:0;cursor:pointer;white-space:nowrap}
+.due.soon{color:#b86e00}.due.late{color:#d6202f}
+.card .n{font-size:13px;color:var(--mute);margin-top:2px;overflow-wrap:anywhere}
+.due input{font:13px Inter,sans-serif;min-height:30px;padding:2px 4px}
 .acts{display:flex;gap:2px}
 .acts button{border:0;background:none;color:var(--mute);font:600 13px Inter,sans-serif;padding:6px 7px;border-radius:4px;cursor:pointer;min-width:32px;min-height:32px}
 .acts button:hover{background:var(--rule);color:var(--ink)}
@@ -69,7 +73,7 @@ details .card .t{text-decoration:line-through}
 
   <div id="app" hidden>
     <header>
-      <div><h1>Priority board</h1><div class="sub">Three signal items per lane per business. Everything else is noise.</div></div>
+      <div><h1>Priority board</h1><div class="sub">Three signal items per lane per business. Double-tap a card to swap it between signal and noise.</div></div>
       <div class="row"><span id="chips" class="row"></span><button class="tab" id="permTab" hidden aria-pressed="false">Permissions</button><button class="link" id="signOut">Sign out</button></div>
     </header>
     <div id="board"><div class="lanes" id="lanes"></div></div>
@@ -143,13 +147,21 @@ $("permTab").addEventListener("click",()=>setView(view==="perms"?"board":"perms"
 function setView(v){view=v;$("board").hidden=v!=="board";$("perms").hidden=v!=="perms";$("permTab").setAttribute("aria-pressed",v==="perms");chips();v==="perms"?renderPerms():render()}
 
 const vis=i=>filter==="all"||i.business_id===filter;
-const pick=(lane,zone)=>items.filter(i=>i.lane===lane&&i.zone===zone&&vis(i));
+const dkey=i=>i.due_date||"9999";
+const pick=(lane,zone)=>items.filter(i=>i.lane===lane&&i.zone===zone&&vis(i)).sort((a,b)=>dkey(a)<dkey(b)?-1:dkey(a)>dkey(b)?1:a.sort-b.sort);
+const todayStr=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
+function dueLabel(i){
+  if(!i.due_date)return `<button class="due" data-due="${esc(i.id)}">+ due date</button>`;
+  const t=todayStr(),days=Math.round((new Date(i.due_date+"T00:00")-new Date(t+"T00:00"))/864e5);
+  const txt=days<0?`Overdue ${-days}d`:days===0?"Due today":days===1?"Due tomorrow":"Due "+new Date(i.due_date+"T00:00").toLocaleDateString("en-NZ",{weekday:"short",day:"numeric",month:"short"});
+  return `<button class="due ${i.zone==="done"?"":days<0?"late":days<=2?"soon":""}" data-due="${esc(i.id)}">${txt}</button>`;
+}
 function card(i){
   const z=i.zone,b=biz[i.business_id]||{name:"",colour:"#888"};
   const acts=z==="signal"?`<button data-a="noise" title="Move to noise">▼</button><button data-a="done" title="Done">✓</button>`
     :z==="noise"?`<button data-a="signal" title="Move to signal">▲</button><button data-a="done" title="Done">✓</button><button data-a="del" title="Delete">✕</button>`
     :`<button data-a="noise" title="Reopen">↺</button><button data-a="del" title="Delete">✕</button>`;
-  return `<div class="card" draggable="true" data-id="${esc(i.id)}"><span class="dot" style="background:${esc(b.colour)};margin-top:7px"></span><div><div class="t">${esc(i.title)}</div><div class="b">${esc(b.name)}</div></div><div class="acts">${acts}</div></div>`;
+  return `<div class="card" draggable="true" data-id="${esc(i.id)}"><span class="dot" style="background:${esc(b.colour)};margin-top:7px"></span><div><div class="t">${esc(i.title)}</div><div class="b"><span>${esc(b.name)}</span>${dueLabel(i)}${i.source?"<span>from email</span>":""}</div>${i.note?`<div class="n">${esc(i.note)}</div>`:""}</div><div class="acts">${acts}</div></div>`;
 }
 function render(){
   const bizOpts=Object.values(biz).map(v=>`<option value="${esc(v.id)}"${filter===v.id?" selected":""}>${esc(v.name)}</option>`).join("");
@@ -161,7 +173,7 @@ function render(){
       <h2>${ln}<small>${noi.length} in noise</small></h2>
       <div class="zone signal" data-lane="${lk}" data-zone="signal"><div class="zlabel"><span>Signal</span><span>${one?`${sig.length} of ${CAP}`:`${sig.length} across businesses`}</span></div>${sig.map(card).join("")}${slots}${!one&&!sig.length?`<div class="empty">Nothing marked as signal yet.</div>`:""}</div>
       <div class="zone noise" data-lane="${lk}" data-zone="noise"><div class="zlabel"><span>Noise</span></div>${noi.map(card).join("")||`<div class="empty">Empty. Add anything that's on your mind below.</div>`}</div>
-      ${bizOpts?`<form data-lane="${lk}"><input id="new-${lk}" placeholder="Add to ${ln.toLowerCase()}…" required maxlength="200"><select id="biz-${lk}" aria-label="Business">${bizOpts}</select><button class="btn">Add</button></form>`:""}
+      ${bizOpts?`<form data-lane="${lk}"><input id="new-${lk}" placeholder="Add to ${ln.toLowerCase()}…" required maxlength="200"><input type="date" id="due-${lk}" aria-label="Due date" style="flex:0 1 150px"><select id="biz-${lk}" aria-label="Business">${bizOpts}</select><button class="btn">Add</button></form>`:""}
       ${done.length?`<details><summary>Done (${done.length})</summary><div class="zone" data-lane="${lk}" data-zone="done" style="padding:8px 0">${done.map(card).join("")}</div></details>`:""}
     </section>`}).join("");
 }
@@ -172,15 +184,20 @@ async function move(id,lane,zone){
   else loadItems();
 }
 $("lanes").addEventListener("click",async e=>{
+  const d=e.target.closest("[data-due]");
+  if(d&&!d.querySelector("input")){const it=items.find(i=>i.id===d.dataset.due);d.innerHTML=`<input type="date" value="${esc(it?.due_date||"")}">`;const inp=d.querySelector("input");inp.focus();
+    inp.addEventListener("change",async()=>{const {error}=await sb.from("pb_items").update({due_date:inp.value||null}).eq("id",d.dataset.due);error?toast("Couldn't save the date."):loadItems()});
+    inp.addEventListener("blur",()=>setTimeout(render,200));return}
   const b=e.target.closest("[data-a]");if(!b)return;const id=b.closest(".card").dataset.id,a=b.dataset.a,it=items.find(i=>i.id===id);if(!it)return;
   if(a==="del"){const {error}=await sb.from("pb_items").delete().eq("id",id);error?toast("Couldn't delete."):loadItems();return}
   move(id,it.lane,a);
 });
 $("lanes").addEventListener("submit",async e=>{
   e.preventDefault();const lane=e.target.dataset.lane,inp=$("new-"+lane),title=inp.value.trim();if(!title)return;
-  const {error}=await sb.from("pb_items").insert({title,business_id:$("biz-"+lane).value,lane,zone:"noise",sort:Date.now()/1000});
+  const {error}=await sb.from("pb_items").insert({title,business_id:$("biz-"+lane).value,lane,zone:"noise",sort:Date.now()/1000,due_date:$("due-"+lane).value||null});
   if(error)toast("Couldn't add that.");else{inp.value="";inp.blur();loadItems()}
 });
+$("lanes").addEventListener("dblclick",e=>{if(e.target.closest("button,input"))return;const c=e.target.closest(".card");if(!c)return;const it=items.find(i=>i.id===c.dataset.id);if(it&&it.zone!=="done")move(it.id,it.lane,it.zone==="signal"?"noise":"signal")});
 $("lanes").addEventListener("dragstart",e=>{const c=e.target.closest(".card");if(!c)return;dragId=c.dataset.id;e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",dragId)});
 $("lanes").addEventListener("dragover",e=>{const z=e.target.closest(".zone");if(!z||!dragId)return;e.preventDefault();document.querySelectorAll(".over").forEach(o=>o!==z&&o.classList.remove("over"));z.classList.add("over")});
 $("lanes").addEventListener("dragend",()=>{dragId=null;document.querySelectorAll(".over").forEach(z=>z.classList.remove("over"))});
