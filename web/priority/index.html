@@ -93,21 +93,21 @@ function toast(m){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout
 const em=()=>$("email").value.trim().toLowerCase(),say=m=>$("loginMsg").textContent=m;
 $("pwForm").addEventListener("submit",async e=>{e.preventDefault();say("Signing in…");
   const {error}=await sb.auth.signInWithPassword({email:em(),password:$("pw").value});
-  if(error)say(/invalid/i.test(error.message)?"Wrong email or password. First time here? Tap \"Set or reset password\".":error.message);});
+  if(error)say(/invalid/i.test(error.message)?"Wrong email or password. Use the same password as the Taieri Post app.":error.message);});
 $("signUp").addEventListener("click",async()=>{if(!em()||$("pw").value.length<6){say("Enter your email and a password (6+ characters), then tap Create account.");return}
   const {data,error}=await sb.auth.signUp({email:em(),password:$("pw").value,options:{emailRedirectTo:location.origin+location.pathname}});
   if(error)say(error.message);else if(!data.session)say("Account made. If you've signed in to Taieri Post before, tap \"Set or reset password\" instead. Otherwise check your email to confirm.")});
 $("reset").addEventListener("click",async()=>{if(!em()){say("Enter your email first.");return}
   const {error}=await sb.auth.resetPasswordForEmail(em(),{redirectTo:location.origin+location.pathname});
-  say(error?error.message:"Check your email for a link to set your password.")});
+  say(error?error.message:"Check your email for a sign-in link.")});
 $("newPwForm").addEventListener("submit",async e=>{e.preventDefault();
   const {error}=await sb.auth.updateUser({password:$("newPw").value});
-  if(error){say(error.message);return}$("newPwForm").hidden=true;$("pwForm").hidden=false;start()});
+  $("newPwForm").hidden=true;$("pwForm").hidden=false;
+  if(error&&!/aal/i.test(error.message+error.code)){say(error.message);return}
+  say("");start()});
 $("signOut").addEventListener("click",()=>sb.auth.signOut());
 
 sb.auth.onAuthStateChange((ev,session)=>{
-  if(ev==="PASSWORD_RECOVERY"){$("app").hidden=true;$("login").hidden=false;$("pwForm").hidden=true;$("newPwForm").hidden=false;say("Choose a password. You'll use it to sign in from now on.");return}
-  if(!$("newPwForm").hidden)return;
   session?start():showLogin()});
 function showLogin(){$("app").hidden=true;$("login").hidden=false;if(chan){sb.removeChannel(chan);chan=null}}
 
