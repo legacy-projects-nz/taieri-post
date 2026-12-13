@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Priority board</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e6ecec);--mute:light-dark(#5d646b,#9aa6a8);--rule:light-dark(#dfe3e6,#243034);--teal:light-dark(#0b5d63,#5fc3c9);--sig:light-dark(#e8f3f3,#12292b);--card:light-dark(#ffffff,#141e20)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;margin:0;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px);max-width:1340px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:14px}
+h1{font:700 clamp(32px,5vw,44px)/1.05 "Libre Caslon Text",Georgia,serif;letter-spacing:-.02em;margin:0}
+.sub{color:var(--mute);font-size:14px;margin-top:6px}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip,.tab{font:500 14px Inter,sans-serif;border:1px solid var(--rule);background:var(--card);color:var(--ink);border-radius:20px;padding:8px 14px;cursor:pointer;min-height:40px}
+.chip[aria-pressed=true],.tab[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.link{background:none;border:0;color:var(--mute);font:500 14px Inter,sans-serif;cursor:pointer;text-decoration:underline;padding:8px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.lanes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,3vw,40px);margin-top:22px}
+@media(max-width:700px){.lanes{grid-template-columns:minmax(0,1fr)}}
+h2{font:700 24px/1.1 "Libre Caslon Text",Georgia,serif;margin:0 0 10px;display:flex;justify-content:space-between;align-items:baseline}
+h2 small{font:500 13px Inter,sans-serif;color:var(--mute)}
+.zone{border-radius:6px;padding:10px;min-height:70px;outline:2px dashed transparent;outline-offset:-2px}
+.zone.over{outline-color:var(--teal)}
+.signal{background:var(--sig);border-top:3px solid var(--teal)}
+.zlabel{font:600 13px Inter,sans-serif;color:var(--teal);margin:0 0 8px;display:flex;justify-content:space-between}
+.noise{margin-top:12px;border-top:1px solid var(--rule)}
+.noise .zlabel{color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:5px;padding:9px 10px;margin-bottom:6px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:start;cursor:grab}
+.signal .card{border-left:3px solid var(--teal)}
+.card .t{font-size:15px;overflow-wrap:anywhere}
+.card .b{font-size:12px;color:var(--mute)}
+.acts{display:flex;gap:2px}
+.acts button{border:0;background:none;color:var(--mute);font:600 13px Inter,sans-serif;padding:6px 7px;border-radius:4px;cursor:pointer;min-width:32px;min-height:32px}
+.acts button:hover{background:var(--rule);color:var(--ink)}
+.slot{border:1px dashed color-mix(in srgb,var(--teal) 45%,transparent);border-radius:5px;height:42px;margin-bottom:6px;display:flex;align-items:center;padding-left:12px;color:var(--mute);font-size:13px}
+.empty{color:var(--mute);font-size:14px;padding:6px 2px}
+form{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+input,select{font:16px Inter,sans-serif;padding:8px 10px;border:1px solid var(--rule);border-radius:5px;background:var(--card);color:var(--ink);min-height:42px}
+form input{flex:1 1 180px}
+.btn{font:600 15px Inter,sans-serif;background:var(--ink);color:var(--bg);border:0;border-radius:5px;padding:0 16px;min-height:42px;cursor:pointer}
+details{margin-top:12px;font-size:14px;color:var(--mute)}
+details .card{opacity:.7}
+details .card .t{text-decoration:line-through}
+.login{max-width:420px;margin:8vh auto 0}
+.login p{color:var(--mute)}
+.perm{margin-top:22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px}
+.perm section{border-top:3px solid var(--rule);padding-top:10px}
+.perm ul{list-style:none;padding:0;margin:0}
+.perm li{display:flex;justify-content:space-between;gap:8px;align-items:center;border-bottom:1px solid var(--rule);padding:6px 0;font-size:15px;overflow-wrap:anywhere}
+.perm li em{color:var(--mute);font-size:13px}
+.msg{font-size:14px;color:var(--mute);margin-top:14px}
+.toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:6px;font-size:14px;max-width:90vw}
+</style>
+</head>
+<body>
+<div class="band">
+  <div id="login" class="login" hidden>
+    <h1>Priority board</h1>
+    <p>Sign in with your email. We'll send you a 6-digit code.</p>
+    <form id="emailForm"><input id="email" type="email" placeholder="you@example.com" required autocomplete="email"><button class="btn">Send code</button></form>
+    <form id="codeForm" hidden><input id="code" inputmode="numeric" placeholder="6-digit code" required autocomplete="one-time-code"><button class="btn">Sign in</button></form>
+    <div class="msg" id="loginMsg"></div>
+  </div>
+
+  <div id="app" hidden>
+    <header>
+      <div><h1>Priority board</h1><div class="sub">Three signal items per lane per business. Everything else is noise.</div></div>
+      <div class="row"><span id="chips" class="row"></span><button class="tab" id="permTab" hidden aria-pressed="false">Permissions</button><button class="link" id="signOut">Sign out</button></div>
+    </header>
+    <div id="board"><div class="lanes" id="lanes"></div></div>
+    <div id="perms" hidden></div>
+    <div class="msg" id="status"></div>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+{
+const sb=supabase.createClient("https://vuqlrfyqbezwmftikxwt.supabase.co","sb_publishable_ekrBF68jQ0UY_ny6kT0w8g_T0L83wXd");
+const LANES={dev:"Development",admin:"Admin"},CAP=3;
+let biz={},items=[],filter="all",isAdmin=false,dragId=null,view="board",chan=null;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function toast(m){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>t.hidden=true,3000)}
+
+// ---- sign in ----
+let pendingEmail="";
+$("emailForm").addEventListener("submit",async e=>{e.preventDefault();pendingEmail=$("email").value.trim().toLowerCase();
+  $("loginMsg").textContent="Sending…";
+  const {error}=await sb.auth.signInWithOtp({email:pendingEmail,options:{shouldCreateUser:true,emailRedirectTo:location.origin+location.pathname}});
+  if(error){$("loginMsg").textContent="Couldn't send: "+error.message;return}
+  $("codeForm").hidden=false;$("loginMsg").textContent="Check your email for the code (or tap the link in it).";$("code").focus()});
+$("codeForm").addEventListener("submit",async e=>{e.preventDefault();
+  const {error}=await sb.auth.verifyOtp({email:pendingEmail,token:$("code").value.trim(),type:"email"});
+  if(error)$("loginMsg").textContent="That code didn't work: "+error.message});
+$("signOut").addEventListener("click",()=>sb.auth.signOut());
+
+sb.auth.onAuthStateChange((_ev,session)=>{session?start():showLogin()});
+function showLogin(){$("app").hidden=true;$("login").hidden=false;if(chan){sb.removeChannel(chan);chan=null}}
+
+async function start(){
+  if(start.busy)return;start.busy=true;
+  $("login").hidden=true;$("app").hidden=false;$("status").textContent="Loading…";
+  await sb.rpc("pb_claim_invites");
+  const {data:{user}}=await sb.auth.getUser();
+  const [{data:b},{data:a}]=await Promise.all([sb.from("pb_businesses").select("*").order("name"),sb.from("pb_admins").select("user_id").eq("user_id",user.id)]);
+  biz=Object.fromEntries((b||[]).map(x=>[x.id,x]));isAdmin=!!(a&&a.length);
+  $("permTab").hidden=!isAdmin;
+  if(!filter||(filter!=="all"&&!biz[filter]))filter="all";
+  await loadItems();
+  if(!chan)chan=sb.channel("pb").on("postgres_changes",{event:"*",schema:"public",table:"pb_items"},()=>loadItems()).subscribe();
+  start.busy=false;
+}
+async function loadItems(){
+  const {data,error}=await sb.from("pb_items").select("*").order("sort");
+  if(error){$("status").textContent="Couldn't load items.";return}
+  items=data||[];
+  $("status").textContent=Object.keys(biz).length?"":"You don't have access to any business yet. Ask Jeremy to add you.";
+  chips();if(view==="board"&&!document.activeElement?.matches("form input"))render();
+}
+
+// ---- board ----
+function chips(){
+  const keys=Object.keys(biz);const opts=keys.length>1?[["all","All"],...keys.map(k=>[k,biz[k].name])]:keys.map(k=>[k,biz[k].name]);
+  if(keys.length===1)filter=keys[0];
+  $("chips").innerHTML=opts.map(([k,n])=>`<button class="chip" data-f="${esc(k)}" aria-pressed="${view==="board"&&filter===k}">${k!=="all"?`<span class="dot" style="background:${esc(biz[k].colour)}"></span>`:""}${esc(n)}</button>`).join("");
+}
+$("chips").addEventListener("click",e=>{const b=e.target.closest("[data-f]");if(!b)return;filter=b.dataset.f;setView("board")});
+$("permTab").addEventListener("click",()=>setView(view==="perms"?"board":"perms"));
+function setView(v){view=v;$("board").hidden=v!=="board";$("perms").hidden=v!=="perms";$("permTab").setAttribute("aria-pressed",v==="perms");chips();v==="perms"?renderPerms():render()}
+
+const vis=i=>filter==="all"||i.business_id===filter;
+const pick=(lane,zone)=>items.filter(i=>i.lane===lane&&i.zone===zone&&vis(i));
+function card(i){
+  const z=i.zone,b=biz[i.business_id]||{name:"",colour:"#888"};
+  const acts=z==="signal"?`<button data-a="noise" title="Move to noise">▼</button><button data-a="done" title="Done">✓</button>`
+    :z==="noise"?`<button data-a="signal" title="Move to signal">▲</button><button data-a="done" title="Done">✓</button><button data-a="del" title="Delete">✕</button>`
+    :`<button data-a="noise" title="Reopen">↺</button><button data-a="del" title="Delete">✕</button>`;
+  return `<div class="card" draggable="true" data-id="${esc(i.id)}"><span class="dot" style="background:${esc(b.colour)};margin-top:7px"></span><div><div class="t">${esc(i.title)}</div><div class="b">${esc(b.name)}</div></div><div class="acts">${acts}</div></div>`;
+}
+function render(){
+  const bizOpts=Object.values(biz).map(v=>`<option value="${esc(v.id)}"${filter===v.id?" selected":""}>${esc(v.name)}</option>`).join("");
+  $("lanes").innerHTML=Object.entries(LANES).map(([lk,ln])=>{
+    const sig=pick(lk,"signal"),noi=pick(lk,"noise"),done=pick(lk,"done");
+    const one=filter!=="all";
+    const slots=one?Array.from({length:Math.max(0,CAP-sig.length)},()=>`<div class="slot">Open slot</div>`).join(""):"";
+    return `<section>
+      <h2>${ln}<small>${noi.length} in noise</small></h2>
+      <div class="zone signal" data-lane="${lk}" data-zone="signal"><div class="zlabel"><span>Signal</span><span>${one?`${sig.length} of ${CAP}`:`${sig.length} across businesses`}</span></div>${sig.map(card).join("")}${slots}${!one&&!sig.length?`<div class="empty">Nothing marked as signal yet.</div>`:""}</div>
+      <div class="zone noise" data-lane="${lk}" data-zone="noise"><div class="zlabel"><span>Noise</span></div>${noi.map(card).join("")||`<div class="empty">Empty. Add anything that's on your mind below.</div>`}</div>
+      ${bizOpts?`<form data-lane="${lk}"><input id="new-${lk}" placeholder="Add to ${ln.toLowerCase()}…" required maxlength="200"><select id="biz-${lk}" aria-label="Business">${bizOpts}</select><button class="btn">Add</button></form>`:""}
+      ${done.length?`<details><summary>Done (${done.length})</summary><div class="zone" data-lane="${lk}" data-zone="done" style="padding:8px 0">${done.map(card).join("")}</div></details>`:""}
+    </section>`}).join("");
+}
+async function move(id,lane,zone){
+  const it=items.find(i=>i.id===id);if(!it||(it.lane===lane&&it.zone===zone))return;
+  const {error}=await sb.from("pb_items").update({lane,zone,sort:Date.now()/1000}).eq("id",id);
+  if(error)toast(/signal_full/.test(error.message)?`${biz[it.business_id]?.name} already has ${CAP} signal items in ${LANES[lane]}. Drop one to noise first.`:"Couldn't save that change.");
+  else loadItems();
+}
+$("lanes").addEventListener("click",async e=>{
+  const b=e.target.closest("[data-a]");if(!b)return;const id=b.closest(".card").dataset.id,a=b.dataset.a,it=items.find(i=>i.id===id);if(!it)return;
+  if(a==="del"){const {error}=await sb.from("pb_items").delete().eq("id",id);error?toast("Couldn't delete."):loadItems();return}
+  move(id,it.lane,a);
+});
+$("lanes").addEventListener("submit",async e=>{
+  e.preventDefault();const lane=e.target.dataset.lane,inp=$("new-"+lane),title=inp.value.trim();if(!title)return;
+  const {error}=await sb.from("pb_items").insert({title,business_id:$("biz-"+lane).value,lane,zone:"noise",sort:Date.now()/1000});
+  if(error)toast("Couldn't add that.");else{inp.value="";inp.blur();loadItems()}
+});
+$("lanes").addEventListener("dragstart",e=>{const c=e.target.closest(".card");if(!c)return;dragId=c.dataset.id;e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",dragId)});
+$("lanes").addEventListener("dragover",e=>{const z=e.target.closest(".zone");if(!z||!dragId)return;e.preventDefault();document.querySelectorAll(".over").forEach(o=>o!==z&&o.classList.remove("over"));z.classList.add("over")});
+$("lanes").addEventListener("dragend",()=>{dragId=null;document.querySelectorAll(".over").forEach(z=>z.classList.remove("over"))});
+$("lanes").addEventListener("drop",e=>{const z=e.target.closest(".zone");if(!z||!dragId)return;e.preventDefault();z.classList.remove("over");move(dragId,z.dataset.lane,z.dataset.zone);dragId=null});
+
+// ---- permissions (admin only; enforced in the database) ----
+async function renderPerms(){
+  const [{data:mem},{data:inv}]=await Promise.all([sb.rpc("pb_member_list"),sb.from("pb_invites").select("*").order("email")]);
+  const opts=Object.values(biz).map(v=>`<option value="${esc(v.id)}">${esc(v.name)}</option>`).join("");
+  $("perms").innerHTML=`<p class="msg">People only see the businesses they're added to. You see everything. Add someone by email; they get access the next time they sign in.</p>
+    <form id="inviteForm"><input id="invEmail" type="email" placeholder="Email address" required><select id="invBiz">${opts}</select><button class="btn">Give access</button></form>
+    <div class="perm">${Object.values(biz).map(b=>{
+      const m=(mem||[]).filter(x=>x.business_id===b.id),p=(inv||[]).filter(x=>x.business_id===b.id);
+      return `<section style="border-top-color:${esc(b.colour)}"><h2>${esc(b.name)}<small>${m.length} people</small></h2><ul>
+        ${m.map(x=>`<li>${esc(x.email)}<button class="link" data-rm="${esc(x.user_id)}" data-b="${esc(b.id)}">Remove</button></li>`).join("")}
+        ${p.map(x=>`<li>${esc(x.email)} <em>invited</em><button class="link" data-rmi="${esc(x.email)}" data-b="${esc(b.id)}">Cancel</button></li>`).join("")}
+        ${!m.length&&!p.length?`<li><em>Only you</em></li>`:""}</ul></section>`}).join("")}</div>`;
+}
+$("perms").addEventListener("submit",async e=>{e.preventDefault();
+  const email=$("invEmail").value.trim().toLowerCase(),business_id=$("invBiz").value;
+  const {error}=await sb.from("pb_invites").upsert({email,business_id});
+  error?toast("Couldn't add: "+error.message):(toast(`${email} added to ${biz[business_id].name}.`),renderPerms())});
+$("perms").addEventListener("click",async e=>{
+  const r=e.target.closest("[data-rm]"),ri=e.target.closest("[data-rmi]");
+  if(r){const {error}=await sb.from("pb_members").delete().eq("user_id",r.dataset.rm).eq("business_id",r.dataset.b);error?toast("Couldn't remove."):renderPerms()}
+  if(ri){const {error}=await sb.from("pb_invites").delete().eq("email",ri.dataset.rmi).eq("business_id",ri.dataset.b);error?toast("Couldn't cancel."):renderPerms()}
+});
+}
+</script>
+</body>
+</html>
