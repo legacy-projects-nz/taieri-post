@@ -81,7 +81,7 @@ Deno.serve(async (req) => {
         // this shift was moved / re-timed today and the task closes within 2 hours of that change going out: don't chase it, excuse it
         const moved = chgRun(drv, x.s.run); if (!done && moved != null && closes < moved + 120) { for (const a of alertsOpen) if (a.dedupe_key === kd || a.dedupe_key === km) resolve.push(a.id); if (now.min >= closes) excuse.push({ key: `add|${x.s.id}|${r.done_key || r.addon || r.id}`, driver: drv, status: "exc", note: `Roster changed on the day (sent ${fmtT(moved)})` }); continue; }
         if (done || (meet && now.min < closes - 15)) { for (const a of alertsOpen) if (a.dedupe_key === kd || a.dedupe_key === km) resolve.push(a.id); if (done) continue; }   // a later Milton time clears an alert raised for the old one
-        if (!done && now.min >= closes - 15 && now.min < closes) raise({ kind: "timing_due", driver: drv, shift_id: x.s.id, rule_id: r.id, title: `${name}: ${r.name} due by ${fmtT(closes)}`, body: `${x.s.run} · ${r.note || ""}`.trim(), dedupe_key: kd, _driverOnly: true, _push: { to: [drv], title: `${r.name} by ${fmtT(closes)}`, body: `${r.note || "Tap Done in the app when it's sorted."}` } });
+        // no "due soon" reminder: drivers are only notified once a timed task is overdue (Jeremy, Dec 2026)
         if (!done && now.min >= closes && now.min < closes + 240) raise({ kind: "timing_missed", driver: drv, shift_id: x.s.id, rule_id: r.id, title: `${name}: ${r.name} not done by ${fmtT(closes)}`, body: `${x.s.run}`, dedupe_key: km, _push: { to: [drv], title: `${r.name} was due by ${fmtT(closes)}`, body: "If it's done, tap Done in the app. Otherwise let Jeremy know." }, _email: "timing", _rule: r });
       }
     }
