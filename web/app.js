@@ -76,7 +76,7 @@ async function loadAllNow() {
   const ids = S.shifts.map(s => s.id);
   // second round, all at once (was one after another): SOD/EOD/overrides, pick-ups, access info, van washes, breaks
   const soft = (p, d) => Promise.resolve(p).then(r => r?.error ? d : (r?.data ?? d), () => d);
-  const [sods, eods, ovs, pk, ai, vw, br, sr, hz, ha, xt] = await Promise.all([
+  const [sods, eods, ovs, pk, ai, vw, br, sr, hz, ha, xt, ee] = await Promise.all([
     ids.length ? q(sb.from("sod").select("*").in("shift_id", ids)) : [], ids.length ? q(sb.from("eod").select("*").in("shift_id", ids)) : [],
     !ids.length ? [] : S.viewer?.isStaff ? q(sb.from("eff_overrides").select("*").in("shift_id", ids)) : sb.rpc("my_eff_overrides").then(r => r.data || []),
     soft(sb.from("pickups").select("*").eq("driver", m).gte("day", t.slice(0, 7) + "-01").order("day", { ascending: false }).limit(40), []),
@@ -87,6 +87,7 @@ async function loadAllNow() {
     soft(sb.from("hazards").select("*").is("resolved_at", null).order("created_at", { ascending: false }).limit(2000), []),
     soft(sb.from("hazard_acks").select("*").eq("driver", m), null),
     soft(sb.from("extra_time").select("*").eq("driver", m).gte("day", from).order("created_at"), []),
+    soft(sb.from("eod_edits").select("id,day,run,status,decided_at,reply").eq("driver", m).neq("status", "pending").gte("decided_at", new Date(Date.now() - 7 * 86400e3).toISOString()), []),
   ]);
   // Van use: people Jeremy picks (settings.van_use) see who's on which van for RAM, TUA and Flyer, today and the next few days
   const vu = vanUse(set);
@@ -95,7 +96,7 @@ async function loadAllNow() {
   const mh = S.C.rules.mailHelpers?.[m];
   S.caroseDays = new Set((await soft(sb.from("shifts").select("day").eq("run", "CAROSE").not("driver", "is", null).gte("day", addDays(t, -56)).lte("day", addDays(t, 13)), [])).map(z => z.day));
   S.helpShifts = mh?.length ? (await soft(sb.from("shifts").select("*").in("run", mh).eq("day", t).neq("driver", m), [])).filter(s => s.driver) : [];
-  S.extra = xt || [];
+  S.extra = xt || []; S.eodEdits = ee || [];
   S.lawPu = S.shifts.some(z => z.day === t && z.run === "LAW") ? await soft(sb.rpc("law_pickups", { p_day: t }), null) : null;   // D>B driver's Lawrence pick-ups (PH + NZC) for the Lawrence driver
   S.sods = sods; S.eods = eods; S.ovs = ovs; S.pickups = pk || []; S.access = ai || { body: "" }; S.washes = vw || []; S.breaks = br || []; S.sodReqs = sr || []; S.hazards = hz || []; S.hzAckOn = Array.isArray(ha); S.hzAcks = Object.fromEntries((ha || []).map(a => [a.hazard_id, a.acked_at]));   // confirmations only once the table exists
   setEvidence(S.shifts, S.eods);
@@ -155,7 +156,7 @@ const INFO = {
   carry: ["Do these first", "<p>These tasks weren't done on the day they were due.</p><p>Do each one and tap <b>Done</b> before you post your SOD. Your SOD won't be accepted until they're cleared.</p><p>Each one is recorded as done late, and the late entry is logged against that day.</p>"],
   backup: ["Back-up and on-call", "<p><b>On-call</b> (a day you're not rostered): check your phone 6:30–7:30am and confirm. Call-ins are made by 8am. If you're not needed you get the on-call allowance. If you're called in you're paid for the hours you work, with a 2-hour minimum.</p><p><b>Committed back-up</b> (a day you're working): you're committed to extra hours before or after your shift, up to the block shown. If you're not needed you get the back-up allowance. If you're called in you're paid for the hours worked instead.</p><p><b>Optional back-up</b>: extra hours before or after your shift if you want them. It's your call, and you're paid for hours worked only.</p><p>If your shift starts in the afternoon, check your phone 6:30–7:30am in case you're needed in the morning.</p><p>Allowances are worked out automatically and paid with your fortnightly pay.</p>"],
   scores: ["My scores", "<p>Your scores count from the scoring start date. Each tile shows this week, with the month underneath in grey. Tap a tile to see the working.</p><p><b>Admin</b>: SODs, EODs and tasks posted on time. <b>Efficiency</b>: your actual time against the expected time for your runs. <b>Accuracy</b>: mistakes recorded against you. <b>Safety</b>: driving and safety records.</p><p>Your pay band is set from your average efficiency over the pay fortnight.</p>"],
-  tofix: ["To fix", "<p>Posts that were late, missing or incomplete, and EODs missing figures.</p><p>Tap an item to see the working. Post anything still missing with its button. For missing EOD figures, ask Jeremy to add them or include them next time.</p>"],
+  fixed: ["Fixed", "<p>Requests Jeremy has dealt with in the last 7 days: early or late SOD starts, EOD changes and extra hours that needed his OK.</p><p>Leave decisions show in the Leave box. This box only appears when there's something in it.</p>"],
   pickups: ["Parcel pick-ups", "<p>Your pick-up tasks have their own <b>Enter pick-ups</b> button in Today's tasks. Use that on the day.</p><p>Use this box for any pick-ups you missed, or for another day. Enter small and large parcels for each area and customer, and say whether they came from the depot or the customer.</p>"],
   hazards: ["Hazards", "<p>The hazard register lists known hazards at addresses on the runs: dogs, aggressive people, access problems and so on.</p><p>Read the high and medium hazards for today's runs and tap <b>✓ Read</b>. They come back each month, whenever one changes, and when you're new to a run.</p><p>Use <b>Report a hazard</b> to add a new one, and <b>Search all</b> to look up any address.</p><p><b>If it doesn't feel right, don't do it.</b> Card it and report it.</p>"],
   vcheck: ["Monthly vehicle check", "<p>Once a month: week 3 of the month, due Thursday by 5pm.</p><p>Take four photos: the exterior, the cab, the oil dipstick and the coolant level. Report anything wrong in the notes.</p>"],
@@ -781,14 +782,18 @@ function scoreDetail(sc, k) {
   return `<div style="border-top:1px solid var(--line);padding-top:8px">${body}</div>`;
 }
 
-/* ---------- To fix ---------- */
-function toFixCard(n) {
-  const its = (S.sc?.items || []).filter(i => ["late", "miss", "over"].includes(i.st) && !i.pre && needsFix(i, S.C));
-  const pend = (S.sc?.effDays || []).filter(e => e.pending && e.need && !e.need.includes("EOD"));
-  if (!its.length && !pend.length) return "";
-  return `<div class="card warnc"><h2>To fix ${ib("tofix")}<span>${its.length + pend.length} to check</span></h2><div class="list">
-    ${its.sort((a, b) => b.day.localeCompare(a.day)).map(i => `<div class="item warn clk" data-postv="${esc(i.key)}"><div class="m c-warn">${label(i.day)}</div><div>${esc(i.label)}: ${itemNote(i)}</div>${!i.row ? `<button class="btn sm ${i.kind === "SOD" ? "" : "accent"}" data-${i.kind === "SOD" ? "sod-late" : "eod"}="${i.shift.id}" data-day="${i.day}">Post it now</button>` : ""}</div>`).join("")}
-    ${pend.map(e => `<div class="item warn clk" data-effv="${e.day}"><div class="m c-warn">${label(e.day)}</div><div>EOD figures missing: ${esc(e.need)}</div></div>`).join("")}</div></div>`;
+/* ---------- Fixed: requests Jeremy has dealt with (last 7 days); hidden when there's nothing ---------- */
+function fixedCard() {
+  const since = Date.now() - 7 * 86400e3; const recent = t => t && Date.parse(t) >= since;
+  const ok = st => st === "approved" ? pill("approved", "ok") : pill("not approved", "crit");
+  const rows = [
+    ...(S.sodReqs || []).filter(r => r.status !== "pending" && recent(r.reviewed_at)).map(r => ({ day: r.day, at: r.reviewed_at, st: r.status, what: `${r.kind === "early" ? "Early" : "Late"} start ${fmtT(toMin(r.started))} (rostered ${fmtT(toMin(r.rostered))})`, reply: r.reply })),
+    ...(S.eodEdits || []).map(e => ({ day: e.day, at: e.decided_at, st: e.status, what: `EOD change${e.run ? ` · ${e.run}` : ""}`, reply: e.reply })),
+    ...(S.extra || []).filter(x => x.decided_at && x.status !== "pending" && recent(x.decided_at)).map(x => ({ day: x.day, at: x.decided_at, st: x.status, what: `${XT_KINDS[x.kind]?.name || "Extra hours"} · ${x.minutes} min`, reply: x.reply })),
+  ].sort((a, b) => (b.at || "").localeCompare(a.at || ""));
+  if (!rows.length) return "";
+  return `<div class="card"><h2>Fixed ${ib("fixed")}<span>${rows.length} this week</span></h2><div class="list">
+    ${rows.map(r => `<div class="item done"><div class="row" style="justify-content:space-between"><div><div class="m">${label(r.day)}</div><div>${esc(r.what)}</div></div>${ok(r.st)}</div>${r.reply ? `<div class="meta">${esc(r.reply)}</div>` : ""}</div>`).join("")}</div></div>`;
 }
 
 /* ---------- Leave ---------- */
@@ -996,7 +1001,7 @@ function layout(T, t, n, nextDay, dayDone) {
   const top = [], shift = [], checks = [];
   const put = (html, due, list) => { if (html) (due ? top : list).push(html); };
   // main area: live today / needs doing
-  top.push(part("Van use", () => vanUseCard()), part("Mail trays · other runs", () => mailHelpCard()), part("Today's tasks", () => addonsCard(T, nextDay, n)), part("Roster changes", () => rosterChanges(n)), part("Alerts", () => alertsCard()), part("To fix", () => toFixCard(n)));
+  top.push(part("Van use", () => vanUseCard()), part("Mail trays · other runs", () => mailHelpCard()), part("Today's tasks", () => addonsCard(T, nextDay, n)), part("Roster changes", () => rosterChanges(n)), part("Alerts", () => alertsCard()), part("Fixed", () => fixedCard()));
   const msgs = part("Messages", () => messagesCard()); put(msgs, /data-fold-open="1"/.test(msgs), shift);
   const hz = part("Hazards", () => hazardsCard(T)); put(hz, /to confirm/.test(hz), checks);
   const pu = part("Parcel pick-ups", () => pickupsCard(T)); put(pu, /pick-up run today/.test(pu), shift);
