@@ -97,7 +97,9 @@ async function loadAllNow() {
   S.caroseDays = new Set((await soft(sb.from("shifts").select("day").eq("run", "CAROSE").not("driver", "is", null).gte("day", addDays(t, -56)).lte("day", addDays(t, 13)), [])).map(z => z.day));
   S.helpShifts = mh?.length ? (await soft(sb.from("shifts").select("*").in("run", mh).eq("day", t).neq("driver", m), [])).filter(s => s.driver) : [];
   S.extra = xt || []; S.eodEdits = ee || [];
-  S.lawPu = S.shifts.some(z => z.day === t && z.run === "LAW") ? await soft(sb.rpc("law_pickups", { p_day: t }), null) : null;   // D>B driver's Lawrence pick-ups (PH + NZC) for the Lawrence driver
+  S.lawPu = S.shifts.some(z => z.day === t && z.run === "LAW") ? await soft(sb.rpc("law_pickups", { p_day: t }), null) : null;
+  // Farm papers (Mondays on TUA / Flyer, carried over until photographed): today's list for each TUA / Flyer shift
+  S.farm = {}; for (const z of S.shifts.filter(z => z.day === t && FARM_RUNS.includes(z.run))) S.farm[z.id] = await soft(sb.rpc("farm_due", { p_shift: z.id }), []);   // D>B driver's Lawrence pick-ups (PH + NZC) for the Lawrence driver
   S.sods = sods; S.eods = eods; S.ovs = ovs; S.pickups = pk || []; S.access = ai || { body: "" }; S.washes = vw || []; S.breaks = br || []; S.sodReqs = sr || []; S.hazards = hz || []; S.hzAckOn = Array.isArray(ha); S.hzAcks = Object.fromEntries((ha || []).map(a => [a.hazard_id, a.acked_at]));   // confirmations only once the table exists
   setEvidence(S.shifts, S.eods);
   S.days = dayShifts(S.shifts.filter(s => !onLeave(S.leave, s.driver, s.day)), S.runsBy, m);   // a full day of approved leave (e.g. sick) is a day off: no SOD / EOD asked for
@@ -1001,7 +1003,7 @@ function layout(T, t, n, nextDay, dayDone) {
   const top = [], shift = [], checks = [];
   const put = (html, due, list) => { if (html) (due ? top : list).push(html); };
   // main area: live today / needs doing
-  top.push(part("Van use", () => vanUseCard()), part("Mail trays · other runs", () => mailHelpCard()), part("Today's tasks", () => addonsCard(T, nextDay, n)), part("Roster changes", () => rosterChanges(n)), part("Alerts", () => alertsCard()), part("Fixed", () => fixedCard()));
+  top.push(part("Van use", () => vanUseCard()), part("Mail trays · other runs", () => mailHelpCard()), part("Farm papers", () => farmCard()), part("Today's tasks", () => addonsCard(T, nextDay, n)), part("Roster changes", () => rosterChanges(n)), part("Alerts", () => alertsCard()), part("Fixed", () => fixedCard()));
   const msgs = part("Messages", () => messagesCard()); put(msgs, /data-fold-open="1"/.test(msgs), shift);
   const hz = part("Hazards", () => hazardsCard(T)); put(hz, /to confirm/.test(hz), checks);
   const pu = part("Parcel pick-ups", () => pickupsCard(T)); put(pu, /pick-up run today/.test(pu), shift);
@@ -1196,6 +1198,13 @@ function openTasks(x, day) {
 function eodGate(shiftId, sortOnly) {
   const sh = S.shifts.find(s => s.id === shiftId); const T = sh ? S.days[sh.day] : null; const x = T?.segs.find(y => y.shift.id === shiftId);
   const L = x && !sortOnly && !x.sort && sh.day === today() && !S.viewAs ? openTasks(x, sh.day) : [];
+  const fl = x && !sortOnly && !x.sort && sh.day === today() && !S.viewAs && !S.farmCarried?.[shiftId] ? farmLeft(shiftId).length : 0;
+  if (fl) return sheet(`<h3>Farm papers · ${fl} left</h3><p class="hint">${fl} farm paper${fl === 1 ? " hasn't" : "s haven't"} been photographed. Do them now, or carry them over to the next Tour / Flyer run.</p>
+    <div class="row" style="gap:8px"><button class="btn" id="fc-do">Do them now</button><button class="btn ghost" id="fc-carry">Carry over</button></div>`, (bg, close) => {
+    bg.querySelector("#fc-do").onclick = () => { close(); setTimeout(() => $("#farm")?.scrollIntoView({ block: "start", behavior: "smooth" }), 0); };
+    bg.querySelector("#fc-carry").onclick = async e => { e.currentTarget.disabled = true; const { error } = await sb.rpc("farm_carry", { p_shift: shiftId }); if (error) { e.currentTarget.disabled = false; return toast(error.message, "err"); }
+      (S.farmCarried ||= {})[shiftId] = true; close(); toast(`${fl} carried over to the next run`); eodGate(shiftId, sortOnly); };
+  });
   if (!L.length) return eodForm(shiftId, sortOnly);
   const pts = S.C.rules.perEvent;
   const again = msg => { if (msg) toast(msg, "ok"); };
@@ -1284,6 +1293,44 @@ function mailHelpCard() {
   const row = s => { const done = s.done?.[MAIL_KEY]; return `<div class="tk tk1 ${done ? "ok" : "pend"}"><div class="tkt"><span class="t">${esc(s.run)} · ${esc(first(S.people[s.driver]?.name || ""))}</span>${done ? `<span class="tkw">✓ ${s.mail_stops ?? "?"} mail stops</span>` : ""}</div>${done ? "" : rsBtn(s.id, MAIL_KEY)}</div>`; };
   return `<div class="card"><h2>Mail trays · other runs<span>${L.filter(s => s.done?.[MAIL_KEY]).length}/${L.length} done</span></h2><div class="tks">${L.map(row).join("")}</div></div>`;
 }
+/* ---------- Farm papers: every address on today's TUA / Flyer list needs a photo of the paper in the letterbox.
+   Not photographed by EOD → carried over to the next TUA / Flyer run (red, with the Monday it went out) until done. ---------- */
+const FARM_RUNS = ["TUA", "FLY"];
+INFO.farm = ["Farm papers", "<p>Farm papers go out on Mondays. Photograph each paper in its letterbox: tap 📷 on that address.</p><p>Any you don't get to stay on the list (red) and carry over to the next Tour or Flyer run until they're done.</p><p>Tap <b>No paper</b> only if there was no paper for that address. Jeremy sees it.</p>"];
+const farmLeft = id => (S.farm?.[id] || []).filter(r => !r.status);
+function farmCard() {
+  const ids = Object.keys(S.farm || {}).filter(id => (S.farm[id] || []).length); if (!ids.length || S.viewAs && !S.viewer?.isStaff) return "";
+  const wk = monOf(today());
+  return ids.map(id => { const L = S.farm[id], left = L.filter(r => !r.status), done = L.filter(r => r.status);
+    const sh = S.shifts.find(z => z.id === id);
+    const row = r => { const old = r.week < wk; return `<div class="tk tk1 ${old ? "late" : "pend"}"><div class="tkt"><span class="t">S${r.stage ?? "?"} · ${esc(r.number)} ${esc(r.street)}</span><span class="tkw">${[r.size, r.run !== sh?.run ? (r.run === "FLY" ? "Flyer" : "Tour") : "", old ? `carried from ${label(r.week)}` : ""].filter(Boolean).map(esc).join(" · ")}</span></div>
+      <div class="row" style="flex:0 0 auto;gap:6px"><label class="btn sm accent" style="flex:0 0 auto;min-height:34px;cursor:pointer">📷<input type="file" accept="image/*" capture="environment" data-farmph="${r.drop_id}" data-fshift="${id}" hidden></label><button type="button" class="btn sm ghost" style="flex:0 0 auto;min-height:34px" data-farmno="${r.drop_id}" data-fshift="${id}">No paper</button></div></div>`; };
+    return `<div class="card" id="farm"><h2>Farm papers · ${sh?.run === "FLY" ? "Flyer" : "Tour"}<span>${left.length ? `${left.length} left` : "✓ all done"}${done.length ? ` · ${done.length} done` : ""} ${ib("farm")}</span></h2>
+      ${left.length ? `<div class="tks">${left.map(row).join("")}</div>` : ""}</div>`; }).join("");
+}
+async function farmPhoto(inp) {
+  const f = inp.files?.[0]; if (!f) return; const id = inp.dataset.fshift, drop = +inp.dataset.farmph; const sh = S.shifts.find(z => z.id === id); if (!sh) return;
+  const lab = inp.closest("label"); if (lab) lab.style.opacity = ".5"; toast("Uploading photo…");
+  const f1 = await shrinkPhoto(f); const path = `${sh.driver || S.me.id}/${sh.day}/${id}-farm-${drop}-${Date.now()}.jpg`;
+  const { error } = await sb.storage.from("runsheets").upload(path, f1, { upsert: true, contentType: f1.type || "image/jpeg" });
+  if (error) { if (lab) lab.style.opacity = ""; return toast(`Photo didn't upload: ${error.message}`, "err"); }
+  const { error: e2 } = await sb.rpc("farm_drop_done", { p_drop: drop, p_shift: id, p_path: path, p_status: "done", p_note: null });
+  if (e2) { if (lab) lab.style.opacity = ""; return toast(e2.message, "err"); }
+  toast("Farm paper ✓", "ok"); await loadAll(); render();
+}
+function farmNoPaper(drop, id) {
+  const r = (S.farm[id] || []).find(z => z.drop_id === drop); if (!r) return;
+  sheet(`<h3>No paper · ${esc(r.number)} ${esc(r.street)}</h3><form class="frm" id="fnp"><label class="f full">What happened?<textarea class="in" id="fnp-note" rows="3" required placeholder="e.g. no paper for this address in the bundle, wrong number on the list"></textarea></label><p class="hint full" style="margin:0">Jeremy sees this. Only use it when there was no paper for this address. If you just didn't get to it, leave it: it carries over.</p><button class="btn full" type="submit">Save</button></form>`, (bg, close) => {
+    bg.querySelector("#fnp-note").focus();
+    bg.querySelector("#fnp").onsubmit = async e => { e.preventDefault(); const note = bg.querySelector("#fnp-note").value.trim(); if (!note) return toast("Add a note first", "err");
+      const { error } = await sb.rpc("farm_drop_done", { p_drop: drop, p_shift: id, p_path: null, p_status: "nopaper", p_note: note }); if (error) return toast(error.message, "err");
+      close(); toast("Saved ✓", "ok"); await loadAll(); render(); };
+  });
+}
+document.addEventListener("change", e => { const inp = e.target.closest?.("[data-farmph]"); if (inp) farmPhoto(inp); }, true);
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-farmno]"); if (b) { e.preventDefault(); return farmNoPaper(+b.dataset.farmno, b.dataset.fshift); }
+}, true);
 /* ---------- Today's estimate on a mail run: TDT from the scanner total + mail stops, worked at 90% → time and likely finish ---------- */
 function runEstimate(x, D) {
   const code = x.shift.run; if (x.sort || !mailRun(S.C, code)) return null; const segI = D.segs.indexOf(x); const runs = D.segs.filter(y => !y.sort);
