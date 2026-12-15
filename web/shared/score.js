@@ -248,7 +248,12 @@ export function effCalc(seg, eod, ov, C, runsBy, ctx = {}) {
   // add-ons / legs
   if (model.addon != null && !(ov?.legs)) add("Add-ons (estimate)", `${model.addon} min`, model.addon);
   else { const legs = ov?.legs || [...new Set([...(seg.shift.addons || []), ...((eod?.legs) || [])])]; for (const l of legs) if (C.addMin[l]) add(addName(l), `${C.addMin[l]} min`, C.addMin[l]); }
-  const newsMin = C.news.byRun?.[code] ?? C.news.min; if (model.news && (ov?.news_min || eod?.newspapers)) add("Newspapers", `${newsMin} min`, ov?.news_min || newsMin);
+  // Farm papers: from Mon 21 Dec 2026 the time comes from the papers photographed on this shift (shifts.farm_min, worked out in the
+  // database: 45 min ÷ the run's papers, per paper; failed photo checks don't count), not the EOD tick. Carried-over papers credit the
+  // shift that did them. Before that date the old EOD tick (45 min) still applies.
+  const newsMin = C.news.byRun?.[code] ?? C.news.min;
+  if (model.news && (C.news.runs || []).includes(code) && seg.shift.day >= "2026-12-21") { const fm = ov?.news_min ?? +(seg.shift.farm_min || 0); if (fm > 0) add("Farm papers", ov?.news_min ? `${fm} min (set by Jeremy)` : `${fm} min (papers photographed)`, fm); }
+  else if (model.news && (ov?.news_min || eod?.newspapers)) add("Newspapers", `${newsMin} min`, ov?.news_min || newsMin);
   // the run minimum includes sorting; only a run whose van is already loaded (TUA) has the team sort taken off it
   const cutFloor = pre && (C.rules.floorCutRuns || ["TUA"]).includes(code);
   const floor = model.floor ? Math.max(0, model.floor - (cutFloor ? sortTaken : 0)) : 0;

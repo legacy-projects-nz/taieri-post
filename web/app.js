@@ -1297,17 +1297,18 @@ function mailHelpCard() {
 /* ---------- Farm papers: every address on today's TUA / Flyer list needs a photo of the paper in the letterbox.
    Not photographed by EOD → carried over to the next TUA / Flyer run (red, with the Monday it went out) until done. ---------- */
 const FARM_RUNS = ["TUA", "FLY"];
-INFO.farm = ["Farm papers", "<p>Farm papers go out on Mondays. Photograph each paper in its letterbox: tap 📷 on that address.</p><p>Any you don't get to stay on the list (red) and carry over to the next Tour or Flyer run until they're done.</p><p>Tap <b>No paper</b> only if there was no paper for that address. Jeremy sees it.</p>"];
+INFO.farm = ["Farm papers", "<p>Farm papers go out on Mondays. Photograph each paper in its letterbox: tap 📷 on that address.</p><p>Any you don't get to stay on the list (red) and carry over to the next Tour or Flyer run until they're done.</p><p>Tap <b>✕</b> only if there was no paper for that address, and say why. Jeremy sees it.</p><p>The list is in run sheet order. Your farm paper time comes from the papers you photograph.</p>"];
 const farmLeft = id => (S.farm?.[id] || []).filter(r => !r.status);
 function farmCard() {
   const ids = Object.keys(S.farm || {}).filter(id => (S.farm[id] || []).length); if (!ids.length || S.viewAs && !S.viewer?.isStaff) return "";
   const wk = monOf(today());
   return ids.map(id => { const L = S.farm[id], left = L.filter(r => !r.status), done = L.filter(r => r.status);
     const sh = S.shifts.find(z => z.id === id);
-    const row = r => { const old = r.week < wk; return `<div class="tk tk1 ${old ? "late" : "pend"}"><div class="tkt"><span class="t">S${r.stage ?? "?"} · ${esc(r.number)} ${esc(r.street)}</span><span class="tkw">${[r.size, r.run !== sh?.run ? (r.run === "FLY" ? "Flyer" : "Tour") : "", old ? `carried from ${label(r.week)}` : ""].filter(Boolean).map(esc).join(" · ")}</span></div>
-      <div class="row" style="flex:0 0 auto;gap:6px"><label class="btn sm accent" style="flex:0 0 auto;min-height:34px;cursor:pointer">📷<input type="file" accept="image/*" capture="environment" data-farmph="${r.drop_id}" data-fshift="${id}" hidden></label><button type="button" class="btn sm ghost" style="flex:0 0 auto;min-height:34px" data-farmno="${r.drop_id}" data-fshift="${id}">No paper</button></div></div>`; };
+    // one compact line per address, in run sheet order (stage, then the sheet's order); carried-over ones in red
+    const row = r => { const old = r.week < wk; return `<div class="row" style="align-items:center;gap:6px;padding:2px 0;font-size:13px;line-height:1.2;border-bottom:1px solid var(--line, #eee)${old ? ";color:var(--crit, #c00)" : ""}"><span style="flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.stage ?? "?"} · ${esc(r.number)} ${esc(r.street)}${r.run !== sh?.run ? ` <i>(${r.run === "FLY" ? "Fly" : "Tour"})</i>` : ""}${old ? ` <i>${esc(label(r.week))}</i>` : ""}</span>
+      <label class="btn sm accent" style="flex:0 0 auto;min-height:28px;padding:0 8px;cursor:pointer">📷<input type="file" accept="image/*" capture="environment" data-farmph="${r.drop_id}" data-fshift="${id}" hidden></label><button type="button" class="btn sm ghost" style="flex:0 0 auto;min-height:28px;padding:0 6px" data-farmno="${r.drop_id}" data-fshift="${id}" title="No paper for this address">✕</button></div>`; };
     return `<div class="card" id="farm"><h2>Farm papers · ${sh?.run === "FLY" ? "Flyer" : "Tour"}<span>${left.length ? `${left.length} left` : "✓ all done"}${done.length ? ` · ${done.length} done` : ""} ${ib("farm")}</span></h2>
-      ${left.length ? `<div class="tks">${left.map(row).join("")}</div>` : ""}</div>`; }).join("");
+      ${left.length ? `<div>${left.map(row).join("")}</div>` : ""}</div>`; }).join("");
 }
 async function farmPhoto(inp) {
   const f = inp.files?.[0]; if (!f) return; const id = inp.dataset.fshift, drop = +inp.dataset.farmph; const sh = S.shifts.find(z => z.id === id); if (!sh) return;
