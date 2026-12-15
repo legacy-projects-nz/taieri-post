@@ -29,3 +29,12 @@ begin
 end $$;
 drop trigger if exists photo_checks_farm on photo_checks;
 create trigger photo_checks_farm after insert or update on photo_checks for each row execute function trg_photo_checks_farm();
+
+-- carried-over farm papers for a shift (from an earlier week, or carried at an EOD) → one alert to that run's driver (tick)
+create or replace function public.farm_carried_count(p_shift uuid) returns int language sql stable security definer set search_path = public as $$
+  select count(*)::int from farm_drops d join farm_papers p on p.id = d.paper_id join shifts s on s.id = p_shift
+   where d.status is null and p.active and d.week <= s.day and (d.carried > 0 or d.week < s.day - (extract(isodow from s.day)::int - 1))
+     and (p.run = s.run or not exists (select 1 from shifts o where o.day = s.day and o.run = case s.run when 'TUA' then 'FLY' else 'TUA' end and o.driver is not null))
+$$;
+revoke execute on function public.farm_carried_count(uuid) from public, anon, authenticated;
+grant execute on function public.farm_carried_count(uuid) to service_role;

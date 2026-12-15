@@ -117,6 +117,13 @@ Deno.serve(async (req) => {
       if (!drv) continue;
       raise({ kind: "other", driver: drv, title: `${first(ppl[drv]?.name)}: monthly vehicle check for ${v.plate} not done`, body: `${vwho === "fleet" ? "Fleet check, week 1" : "Week 3"} · due Thursday by ${fmtT(toMin(R.vchkTime))} · week of ${label(wk)}`, dedupe_key: `vchk|${wk}|${v.plate}`, _push: { to: [drv], title: `Vehicle check for ${v.plate}`, body: vwho === "fleet" ? "This month's fleet check hasn't been sent yet. Owner portal → Fleet → Record check." : "This month's check hasn't been sent yet. Open the app → Monthly vehicle check." } }); }
   }
+  // farm papers carried over: one alert to whoever is on today's Tour / Flyer run, from 6am (15 Dec 2026)
+  if (now.min >= 360) for (const s of todays.filter((s: any) => ["TUA", "FLY"].includes(s.run))) {
+    const { data: n } = await sb.rpc("farm_carried_count", { p_shift: s.id }); if (!(n > 0)) continue;
+    const rn = s.run === "TUA" ? "Tour" : "Flyer";
+    raise({ kind: "other", driver: s.driver, shift_id: s.id, title: `${first(ppl[s.driver]?.name)}: ${n} carried-over farm paper${n === 1 ? "" : "s"} on ${rn}`, body: "Shown in red on their Farm papers list", dedupe_key: `farm_carry|${t}|${s.id}`, _driverOnly: true,
+      _push: { to: [s.driver], title: `${n} farm paper${n === 1 ? "" : "s"} carried over to your run`, body: "They weren't done last run. They're in red on your Farm papers list: photograph each one." } });
+  }
   // leave: send "received" emails and alert the owner
   const { data: leave } = await sb.from("leave_requests").select("*").eq("status", "pending").is("acked_email_at", null);
   for (const l of leave || []) { const p = ppl[l.driver]; const days = Math.round((new Date(l.date_to).getTime() - new Date(l.date_from).getTime()) / 86400000) + 1; const dates = l.date_from === l.date_to ? longLabel(l.date_from) : `${longLabel(l.date_from)} to ${longLabel(l.date_to)}`; const part = l.part === "AM" ? " (morning off)" : l.part === "PM" ? " (afternoon off)" : "";
