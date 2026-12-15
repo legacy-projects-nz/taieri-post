@@ -30,6 +30,17 @@ const EXPECT: Record<string, [string, string]> = {
   mail_left: ["Mail left photo", "undelivered mail, usually in a box or tray (an empty box or tray is fine)"],
   farm: ["Farm paper photo", "a newspaper / farm paper put in, on or at a rural letterbox or mailbox"],
 };
+// what the driver should do when that photo fails the check
+const FIX: Record<string, string> = {
+  tw_twrunsheet: "photograph the whole completed runsheet, flat and in focus, before your EOD",
+  tw_mailtrays: "photograph the mail trays front-on so every slot shows, before you head out",
+  tw_lawtrays: "photograph the mail trays front-on so every slot shows, before you head out",
+  tw_traysback: "photograph the empty trays stacked back at the depot when you return",
+  tw_baynext: "take one clear photo of your bay (with anything left for next) and one of your van",
+  key_photo: "photograph the key where you left it, with the key clearly in shot",
+  mail_left: "photograph the undelivered mail in its box or tray (an empty box is fine if there's none)",
+  farm: "photograph the farm paper in the letterbox at each address",
+};
 const PROMPT = (name: string, want: string) => `A courier driver took this photo as evidence for the task "${name}". It should show ${want}.
 Decide whether the photo genuinely shows that. Be fair: phone photos are often dim, angled or partly blurred, and that's fine if the subject can still be made out.
 Fail it only when it clearly isn't evidence: the wrong subject, black/blank, too blurred to tell, a pocket or floor shot, a screenshot, or an old photo of something else.
@@ -87,16 +98,16 @@ async function emails(sb: any, day: string, dry: boolean) {
     if (leave.some((l: any) => l.driver === d && !l.part)) continue;
     const mine = shifts.filter((s: any) => s.driver === d && s.run !== "BU");
     const L: string[] = [];
-    if (!sods.some((x: any) => mine.some((s: any) => s.id === x.shift_id))) L.push("No SOD sent today.");
+    if (!sods.some((x: any) => mine.some((s: any) => s.id === x.shift_id))) L.push("No SOD sent today. → Fix: send your SOD in the app before you start, every shift.");
     for (const s of mine) {
       const sort = /^SUP/.test(s.run);
       const endMin = s.end_at ? (+s.end_at.slice(0, 2)) * 60 + (+s.end_at.slice(3, 5)) : null;
-      if (!sort && !eods.some((e: any) => e.shift_id === s.id) && (endMin == null || endMin <= now.min || day < now.date)) L.push(`${s.run}: no EOD sent.`);
+      if (!sort && !eods.some((e: any) => e.shift_id === s.id) && (endMin == null || endMin <= now.min || day < now.date)) L.push(`${s.run}: no EOD sent. → Fix: send it in the app tonight (it can still go in tomorrow morning).`);
       const todo = (s.addons || []).filter((a: string) => !(s.done || {})[a] && !["ok", "late", "miss", "exc"].includes(markOf[`add|${s.id}|${a}`]));
-      if (todo.length) L.push(`${s.run}: not ticked off — ${todo.map(an).join(", ")}.`);
-      for (const c of checks.filter((c: any) => c.shift_id === s.id)) L.push(`${s.run}: ${an(c.task)} doesn't look right${c.reason ? ` (${c.reason.replace(/\.$/, "")})` : ""}.`);
+      if (todo.length) L.push(`${s.run}: not ticked off — ${todo.map(an).join(", ")}. → Fix: tick each task off in the app as you do it. If it was done, reply and say so.`);
+      for (const c of checks.filter((c: any) => c.shift_id === s.id)) L.push(`${s.run}: ${an(c.task)} doesn't look right${c.reason ? ` (${c.reason.replace(/\.$/, "")})` : ""}. → Fix: ${FIX[c.task] || "retake it so it clearly shows what the task asks for"}.`);
       if (["TUA", "FLY"].includes(s.run) && day >= START) {
-        const { data: f } = await sb.rpc("farm_left_count", { p_shift: s.id }); if (f > 0) L.push(`${s.run === "TUA" ? "Tour" : "Flyer"}: ${f} farm paper${f === 1 ? "" : "s"} still not photographed (carried over to the next run).`);
+        const { data: f } = await sb.rpc("farm_left_count", { p_shift: s.id }); if (f > 0) L.push(`${s.run === "TUA" ? "Tour" : "Flyer"}: ${f} farm paper${f === 1 ? "" : "s"} still not photographed. → Fix: they're on your next run; photograph each paper in its letterbox.`);
       }
     }
     if (L.length) out.push({ id: d, name: p.name, email: p.email, lines: [...new Set(L)] });
@@ -109,7 +120,7 @@ async function emails(sb: any, day: string, dry: boolean) {
   const wrap = (b: string) => `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#111;max-width:620px">${b}<p style="color:#777;font-size:12px;margin-top:24px">Taieri Post · automatic email from the driver system.</p></div>`;
   const REMIND = `<p style="background:#fff7e6;border-left:4px solid #e8a400;padding:8px 10px"><b>Reminder:</b> if the app isn't working or won't let you do something, that's not a reason to skip it. Part of your job is to message Jeremy straight away and send a screenshot of what the app is showing, so it can be fixed.</p>`;
   for (const o of out) {
-    const html = wrap(`<p>Hi ${esc(first(o.name))},</p><p>From today (${esc(label(day))}), these weren't done or weren't done properly:</p><ul>${o.lines.map((l: string) => `<li>${esc(l)}</li>`).join("")}</ul><p>Please sort these out tomorrow. If any of it is wrong, reply and say why.</p>${REMIND}`);
+    const html = wrap(`<p>Hi ${esc(first(o.name))},</p><p>From today (${esc(label(day))}), these weren't done or weren't done properly:</p><ul>${o.lines.map((l: string) => `<li style="margin-bottom:6px">${esc(l).replace(" → Fix: ", "<br><b>Fix:</b> ")}</li>`).join("")}</ul><p>Please do the fixes above. If any of it is wrong, reply and say why.</p>${REMIND}`);
     o.sent = o.email ? await send(o.email, `[Taieri Post] To fix from ${label(day)}`, html) : { skipped: "no email" };
   }
   const { data: owner } = await sb.from("people").select("email").eq("role", "owner").limit(1).maybeSingle();
