@@ -1457,7 +1457,12 @@ function eodForm(shiftId, sortOnly, edit = false) {
   const puAreas = isDB ? [] : (shift.addons || []).map(puAreaOf).filter(Boolean);
   const puTot = puSum(puAreas);
   const tgeV = ex?.extra?.tge_total != null ? String(ex.extra.tge_total) : ex ? "" : String(puSum(["South"]) || "");
-  const othV = ex?.extra?.other_total != null ? String(ex.extra.other_total) : "";
+  // Everything else = the day's non-TGE pick-ups (Lawrence depot, Owaka Rural / Town, Balclutha), filled in automatically (15 Dec 2026)
+  const DB_OTHER = ["Lawrence", "Owaka Rural", "Owaka Town", "Balclutha"];
+  const othV = ex?.extra?.other_total != null ? String(ex.extra.other_total) : ex ? "" : String(puSum(DB_OTHER) || "");
+  // D>B stops estimate: about 65% of each area's "everything else" parcels go to one drop, the rest are single drops; TGE at 80%
+  const dbStops = (tge, oth) => { let st = Math.round((tge || 0) * 0.8); const parts = DB_OTHER.map(a => puSum([a])); const sumP = parts.reduce((x, y) => x + y, 0) || 0;
+    const scale = sumP ? (oth || 0) / sumP : 0; for (const n0 of sumP ? parts : [oth || 0]) { const n = sumP ? n0 * scale : n0; if (n > 0) st += 1 + Math.round(n * 0.35); } return st; };
   const puKey = net === "tge" ? "pickup_parcels" : "parcels";
   const v = k => ex && ex[k] != null ? String(ex[k]) : (k === puKey && puTot ? String(puTot) : "");
   const yn = id => `<select class="in" id="${id}"><option value="">Pick…</option><option value="true" ${v(id) === "true" ? "selected" : ""}>Yes</option><option value="false" ${v(id) === "false" ? "selected" : ""}>No</option></select>`;
@@ -1502,6 +1507,9 @@ function eodForm(shiftId, sortOnly, edit = false) {
     const smIn = bg.querySelector("#sort_min"); let smTouched = false; const tapNow = () => { const r = bg.querySelector("#run_st"); return seg ? sortTap(TD, seg, r?.value ? Date.parse(nzToIso(shift.day, r.value)) : undefined) : null; };
     if (smIn && !ex) { if ((tap0 ?? exp0) != null && smIn.value === "") smIn.value = tap0 ?? exp0; smIn.oninput = () => { smTouched = true; }; }
     bg.querySelector("#run_st")?.addEventListener("change", () => { const t = tapNow(); if (smIn && !smTouched && t != null) smIn.value = t; const h = bg.querySelector("#sorthint"); if (h && t != null) h.textContent = `Sorting time filled in from your times (${t} min). Change it if that's not right.`; });
+    if (isDB && !ex) { const t = bg.querySelector("#db_tge"), o = bg.querySelector("#db_other"), st = bg.querySelector("#stops"); let stTouched = !!st?.value;
+      const fill = () => { if (st && !stTouched && (t.value !== "" || o.value !== "")) st.value = String(dbStops(+t.value || 0, +o.value || 0)); };
+      if (t && o && st) { t.addEventListener("input", fill); o.addEventListener("input", fill); st.addEventListener("input", () => { stTouched = true; }); fill(); } }
     { const a = bg.querySelector("#nzp_total"), b3 = bg.querySelector("#third_total"), out = bg.querySelector("#split_sum b");
       if (a && b3 && out) { const sum = () => { out.textContent = String((+a.value || 0) + (+b3.value || 0)); }; a.oninput = sum; b3.oninput = sum; sum(); } }
 
