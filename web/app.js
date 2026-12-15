@@ -34,11 +34,12 @@ S.open = {};   // which folded boxes are open this visit (not saved: everything 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => { });
   // pick up new versions without a manual refresh: compare app.js's ETag now and whenever the app comes back to the front
   let tag = null; const ver = async () => { try { const ts = await Promise.all(["/app.js", "/shared/core.js", "/shared/score.js"].map(async u => { const r = await fetch(u, { method: "HEAD", cache: "no-store" }); return r.ok ? (r.headers.get("etag") || r.headers.get("last-modified") || "") : null; })); if (ts.some(x => !x)) return; const t = ts.join("|"); const typing = document.activeElement?.matches?.("input:not([type=checkbox]):not([type=radio]),textarea,select"); if (tag && t !== tag && !document.querySelector(".sheet-bg") && !typing) location.reload(); tag = tag || t; } catch { } };
-  // overdue alert: beep (and buzz) every 5 minutes while the app is open and something is still overdue
+  // overdue alert: one beep (and buzz) per new overdue alert while the app is open
+  const beeped = new Set();
   let actx = null, lastBeep = 0; const unlock = () => { try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume?.(); } catch { } };
   ["click", "touchstart", "keydown"].forEach(ev => document.addEventListener(ev, unlock, { passive: true }));
   const beep = () => { try { if (!actx || actx.state !== "running") return false; for (let i = 0; i < 3; i++) { const o = actx.createOscillator(), g = actx.createGain(); o.type = "square"; o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(actx.destination); const t0 = actx.currentTime + i * 0.35; o.start(t0); o.stop(t0 + 0.2); } navigator.vibrate?.([400, 150, 400, 150, 400]); return true; } catch { return false; } };
-  setInterval(() => { if (S.viewAs || S.me?.role === "owner" || document.hidden) return; if (!(S.alerts || []).some(a => !a.resolved_at && ["sod_late", "sod_missing", "eod_late", "timing_missed"].includes(a.kind))) { lastBeep = 0; return; } if (Date.now() - lastBeep < 295000) return; if (beep()) lastBeep = Date.now(); }, 5000);
+  setInterval(() => { if (S.viewAs || S.me?.role === "owner" || document.hidden) return; const fresh = (S.alerts || []).filter(a => !a.resolved_at && ["sod_late", "sod_missing", "eod_late", "timing_missed"].includes(a.kind) && !beeped.has(a.id)); if (!fresh.length) return; if (beep()) fresh.forEach(a => beeped.add(a.id)); }, 5000);   // one beep per alert, no repeats (15 Dec 2026)
   ver(); setInterval(ver, 300000); document.addEventListener("visibilitychange", () => { if (!document.hidden) ver(); });
 })();
 
