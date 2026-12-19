@@ -24,7 +24,7 @@ export function scoreAdmin() { const { scores } = weekScores(); return review(sc
 export function recordsTab() { return entriesView(); }
 export function scoreIncome() { return labour() + hoursCard(S.week) + wagesView(); }
 export function formulasTab() { return sortingView() + formulasView(); }
-export function reportsTab() { const { scores } = weekScores(); return `${weekBar()}${reports(scores)}`; }
+export function reportsTab() { const { scores } = weekScores(); return `${weekBar()}${reports(scores)}${S.me?.isOwner ? "" : wagesView()}`; }   // admins get the fortnight's hours here (no pay rates); the owner has the full Wages box on Income
 export function tile(l, v, s = "", attrs = "") { return `<${attrs ? "button" : "div"} class="tile" ${attrs}><div class="l">${l}</div><div class="v c-${col(v)}">${pct(v)}</div>${s ? `<div class="s">${s}</div>` : ""}</${attrs ? "button" : "div"}>`; }
 function dash(scores, team) {
   const W = S.C.weights; const rg = teamRange(S.week); const T = rg.r === "week" ? { n: scores.length, team } : teamStats(rg);

@@ -101,12 +101,12 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const sb = admin(); const sec = await secrets(sb);
   if (req.headers.get("x-cron-secret") !== sec.cron_secret) {
-    // signed-in download from the owner portal: owner or Alejandro only
+    // signed-in download from the portal: owner or the payroll admin (Katherine, KP) only
     const tok = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
     const { data: u } = tok ? await sb.auth.getUser(tok) : { data: null };
     if (!u?.user) return json({ error: "Please sign in again" }, 401);
     const { data: p } = await sb.from("people").select("id,role,active").eq("user_id", u.user.id).maybeSingle();
-    if (!p?.active || !(p.role === "owner" || p.id === "AL")) return json({ error: "Reports are for the owner and Alejandro" }, 403);
+    if (!p?.active || !(p.role === "owner" || p.id === "KP")) return json({ error: "Reports are for the owner and the payroll admin" }, 403);
     const b = await req.json().catch(() => ({}));
     if (!isoDay(b.from) || !isoDay(b.to) || b.to < b.from) return json({ error: "Pick a from and to date" }, 400);
     if ((Date.parse(b.to) - Date.parse(b.from)) / 86400e3 > 92) return json({ error: "Up to 3 months at a time" }, 400);
@@ -123,7 +123,7 @@ Deno.serve(async (req) => {
   }
   const set = await settings(sb); const out: any[] = [];
   const { data: owner } = await sb.from("people").select("email").eq("role", "owner").limit(1).maybeSingle();
-  const { data: ale } = await sb.from("people").select("email").eq("id", "AL").maybeSingle();
+  const { data: ale } = await sb.from("people").select("email").eq("id", "KP").maybeSingle();   // payroll admin gets the daily report too
   const me = owner?.email || "jeremy@lpnz.co.nz";
   for (const j of jobs) {
     const key = `${j.kind}|${j.from}`; const to = body.to ? [body.to] : j.kind === "daily" ? [me, ale?.email].filter(Boolean) : [me];

@@ -1,4 +1,4 @@
-// payperiod: fortnightly email to Alejandro with the on-call / back-up allowances owed to each driver.
+// payperiod: fortnightly email to the payroll admin (Katherine, people id KP) with the on-call / back-up allowances owed to each driver.
 // pg_cron calls this every Monday morning; it only sends on the Monday after a pay period ends.
 // First period: Mon 2 Nov to Sun 15 Nov 2026 (sent Mon 16 Nov), then every 14 days.
 // Body (optional, for testing): { start: "YYYY-MM-DD", end?: "YYYY-MM-DD", dry: true, force: true }
@@ -63,11 +63,11 @@ Deno.serve(async (req) => {
   const callIn = calledIn.length ? `<p><b>Called in (no allowance, paid for the hours worked on the timesheet):</b></p><ul>${calledIn.map(r => `<li>${esc(nm(r.driver))}: ${label(r.day)}</li>`).join("")}</ul>` : "";
   const und = undecided.length ? `<p style="background:#fff4d6;padding:10px 12px;border-radius:8px"><b>Not included yet (${undecided.length}):</b> Jeremy hasn't marked these days as needed or not needed in the Allowances tab, so they aren't in the totals above. If any are owed, a follow-up will come.</p><ul>${undecided.map(r => `<li>${esc(nm(r.driver))}: ${label(r.day)}, ${esc(r.kind)}, ${money(r.amt)}</li>`).join("")}</ul>` : "";
 
-  const html = wrap(`<p>Hi Alejandro,</p><p>Here are the on-call and back-up allowances owed for the pay period <b>${esc(range)}</b>. These are extra to normal wages. Amounts are in NZD.</p>${summary}${detail}${callIn}${und}<p style="color:#555;font-size:13px">The allowances are $5 for the phone window when not needed, $10 for committed back-up up to 5 hours, and $20 for committed back-up over 5 and up to 10 hours. Voluntary back-up is paid for hours worked only.</p><p>Thanks,<br>Jeremy<br>Taieri Post Limited</p>`);
+  const toP = ppl["KP"]; const ccP = ppl["J"];   // payroll admin, cc the owner
+  const html = wrap(`<p>Hi ${esc(toP?.name || "there")},</p><p>Here are the on-call and back-up allowances owed for the pay period <b>${esc(range)}</b>. These are extra to normal wages. Amounts are in NZD.</p>${summary}${detail}${callIn}${und}<p style="color:#555;font-size:13px">The allowances are $5 for the phone window when not needed, $10 for committed back-up up to 5 hours, and $20 for committed back-up over 5 and up to 10 hours. Voluntary back-up is paid for hours worked only.</p><p>Thanks,<br>Jeremy<br>Taieri Post Limited</p>`);
   const subject = `On-call and back-up payments: pay period ${label(start)} to ${label(end, true)}`;
-  const toP = ppl["AL"]; const ccP = ppl["J"];
   if (body.dry) return json({ ok: true, dry: true, subject, to: toP?.email, cc: ccP?.email, grand, byDrv, calledIn: calledIn.length, undecided: undecided.length, html });
-  if (!toP?.email) return json({ error: "no email for Alejandro" }, 400);
+  if (!toP?.email) return json({ error: "no email for the payroll admin (KP)" }, 400);
   const r = await sendEmail(sec, set, toP.email, subject, html, ccP?.email);
   await sb.from("pay_period_reports").upsert({ period_start: start, period_end: end, sent_at: new Date().toISOString(), sent_to: toP.email, total: grand, detail: { byDrv, undecided: undecided.length, calledIn: calledIn.length } });
   return json({ ok: true, sent: true, subject, grand, r });
