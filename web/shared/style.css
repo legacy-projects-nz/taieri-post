@@ -275,3 +275,10 @@ h1 span,h2 span,h3 span,h4 span,h2 .meta,h3 .meta,h4 .meta{text-transform:none}
 
 /* settled / finished items don't hang around in to-do lists */
 .todo-body .item.done{display:none}
+
+/* slot edit box (Run Board): compact, and Save stays in view so there is no scrolling to save a change */
+.slotf{gap:8px}
+.slotf .f input,.slotf .f select,.slotf input.in,.slotf select.in{min-height:38px;padding:6px 10px;font-size:15px}
+.slotf .chk{min-height:32px;padding:0 10px;font-size:13px;gap:6px}
+.slotf .chk input{width:16px;height:16px}
+.slotf .savebar{position:sticky;bottom:-16px;z-index:2;background:var(--card);padding:10px 0 16px;border-top:1px solid var(--line)}
