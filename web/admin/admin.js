@@ -38,7 +38,7 @@ export const fn = async (name, body) => { const { data, error } = await sb.funct
       await new Promise(r => { const t = setTimeout(r, Math.min(30000, 4000 * (i + 1))); const bt = $("#boot-retry"); if (bt) bt.onclick = () => { clearTimeout(t); bt.disabled = true; bt.textContent = "Trying…"; r(); }; }); }
   }
   render();
-  live(["extra_time", "shifts", "sod", "eod", "alerts", "roster_changes", "roster_change_items", "change_acks", "messages", "message_recipients", "leave_requests", "entries", "marks", "vans", "people", "settings", "timing_rules", "addons", "vehicle_checks", "eff_overrides", "run_skills", "week_notes", "roster_sent", "breaks", "van_washes", "sod_requests", "eod_edits", "hazards", "hazard_acks"], debounce(async (t) => { await loadAll(); render(true); }, 500), "ops");
+  live(["extra_time", "shifts", "sod", "eod", "alerts", "roster_changes", "roster_change_items", "change_acks", "messages", "message_recipients", "leave_requests", "entries", "marks", "vans", "people", "settings", "timing_rules", "addons", "vehicle_checks", "eff_overrides", "run_skills", "week_notes", "roster_sent", "breaks", "van_washes", "sod_requests", "eod_edits", "hazards", "hazard_acks"], (t) => { _changed.add(t); liveReload(); }, "ops");
   // safety net if a live update is missed (or skipped while a sheet was open): reload every 30 s and whenever the window comes back into focus
   const refresh = async () => { if (document.visibilityState === "hidden") return; const at = S._loadedAt; try { await loadAll({ ifStale: true }); if (S._loadedAt !== at) render(true); } catch (e) { console.warn(e); } };
   setInterval(refresh, 60000); window.addEventListener("focus", refresh); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refresh(); });
@@ -48,10 +48,24 @@ export const fn = async (name, body) => { const { data, error } = await sb.funct
 // One load at a time: the 60 s timer, window focus, tab coming back and realtime updates often fire together — share the one in flight,
 // and skip a timer/focus refresh if the data is under 10 s old.
 let _inflight = null; S._loadedAt = 0;
+// Realtime: remember which tables changed; if it was only the roster tables, reload just those (fast) instead of everything.
+const LIGHT = new Set(["shifts", "week_notes", "roster_sent"]); const _changed = new Set();
+const liveReload = debounce(async () => { const ts = [..._changed]; _changed.clear();
+  try { if (ts.length && ts.every(t => LIGHT.has(t))) await loadShifts(); else await loadAll(); render(true); } catch (e) { console.warn(e); } }, 400);
+/** Fast reload of just the roster (shifts, week notes, what drivers were sent) for the range already loaded. Used after Run Board edits. */
+export async function loadShifts() {
+  const r = S._range; if (!r || S.ro) return loadAll();
+  const [shifts, notes, sent] = await Promise.all([q(sb.from("shifts").select("*").gte("day", r.from).lte("day", r.to)), q(sb.from("week_notes").select("*")), q(sb.from("roster_sent").select("*"))]);
+  Object.assign(S, { shifts, notes, sent }); S._sd = null; setEvidence(S.shifts, S.eods || []);
+}
+/** True when the week on screen is inside the data already loaded, so it can be shown straight away. */
+export function weekLoaded(wk = S.week) { const r = S._range; return !!r && wk >= r.from && addDays(wk, 6) <= r.to; }
+/** Show the new week straight away if its data is already here, then refresh in the background. */
+export async function goWeek() { if (weekLoaded()) { render(); loadAll().then(() => render(true), e => console.warn(e)); } else { await loadAll(); render(); } }
 export function loadAll(opts = {}) {
   if (_inflight) return _inflight;
   if (opts.ifStale && Date.now() - S._loadedAt < 10000) return Promise.resolve();
-  _inflight = loadAllNow().then(() => { S._loadedAt = Date.now(); S._sd = null; }).finally(() => { _inflight = null; });
+  _inflight = loadAllNow().then(() => { S._loadedAt = Date.now(); S._sd = null; if (S._rangeNext) S._range = S._rangeNext; }).finally(() => { _inflight = null; });
   return _inflight;
 }
 async function loadAllNow() {
@@ -63,6 +77,7 @@ async function loadAllNow() {
   if (S.labR?.to && S.labR.to > to) to = S.labR.to;   // Labour: next fortnight
   if (S.avDay && S.avDay > to) to = S.avDay;
   if (S.incMonth) { const a = addDays(S.incMonth + "-01", -63), b = addDays(addDays(S.incMonth + "-01", 31).slice(0, 7) + "-01", -1); if (a < from) from = a; if (b > to) to = b; }   // Income tab: the month picked, plus 9 weeks before it for weekday averages   // Live › Available: a day further ahead   // Scorecard › Efficiency / Sorting drill-down further back   // dashboard dates further back than usual
+  S._rangeNext = { from, to };
   const [set, runs, vans, addons, rules, people, shifts, items, acks, sent, msgs, recips, leave, alerts, entries, marks, feed, ovs, locs, skills, notes, vchk] = await Promise.all([
     loadSettings(), q(sb.from("runs").select("*").order("sort")), q(sb.from("vans").select("*").order("plate")), q(sb.from("addons").select("*")), q(sb.from("timing_rules").select("*")),
     q(sb.from("people").select("*").order("name")),
@@ -186,7 +201,7 @@ export const nm = id => S.peopleBy[id]?.name || id || "—";
 // First name, but the full name when two people share a first name (James M / James S)
 export const fnm = id => { const n = nm(id), f = first(n); return Object.values(S.peopleBy || {}).filter(x => first(x.name) === f).length > 1 ? n : f; };
 export function weekBar(extra = "") { return `<div class="wkbar"><button class="ar" data-wk="-1">‹</button><b>${label(S.week)} – ${label(addDays(S.week, 6))}</b><button class="ar" data-wk="1">›</button><button class="btn ghost sm" data-wk="0">This week</button>${extra}</div>`; }
-export function wireWeek() { $$("[data-wk]").forEach(b => b.onclick = async () => { const d = +b.dataset.wk; S.week = d === 0 ? monOf(today()) : addDays(S.week, d * 7); await loadAll(); render(); }); }
+export function wireWeek() { $$("[data-wk]").forEach(b => b.onclick = async () => { const d = +b.dataset.wk; S.week = d === 0 ? monOf(today()) : addDays(S.week, d * 7); await goWeek(); }); }
 /** Team scores range: this week / last week / last month, relative to the week on screen (base = that week's Monday). */
 const MON = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 export function teamRange(base) {

@@ -3,7 +3,7 @@
 //  2. "Push changes" (edits made after approval) emails + alerts the affected drivers, who tap Got it.
 import { needsConfirm, sb, q, nzNow, today, addDays, dow, dayName, monOf, label, toMin, fmtT, fmt24, fmtTs, fmtTime, ago, esc, $, $$, toast, pill, first, isSort, hours } from "/shared/core.js";
 import { addName, segTimes, vanChanges, vanLegs, vanTxt } from "/shared/score.js";
-import { S, sheet, opt, nm, fnm, weekBar, wireWeek, loadAll, render, fn } from "/admin/admin.js";
+import { S, sheet, opt, nm, fnm, weekBar, wireWeek, loadAll, loadShifts, weekLoaded, render, fn } from "/admin/admin.js";
 import { sickSheet, onLongPress } from "/admin/sick.js";
 import { actBtns } from "/admin/settle.js";
 import { aiCard, wireAi } from "/admin/askclaude.js";
@@ -171,16 +171,16 @@ const buCol = m => m <= BU_SHORT ? "var(--warn)" : "var(--go)";
 export function wireRunBoard() {
   wireWeek();
   if (S.ro) { $$("[data-rbv]").forEach(b => b.onclick = () => { S.rbView = b.dataset.rbv; if (S.rbView === "week") S.week = monOf(S.rbDay || today()); render(true); });
-    $$("[data-rbd]").forEach(b => b.onclick = async () => { const n = +b.dataset.rbd; S.rbDay = n ? addDays(S.rbDay || today(), n) : today(); if (monOf(S.rbDay) !== S.week) { S.week = monOf(S.rbDay); await loadAll(); } render(true); });
+    $$("[data-rbd]").forEach(b => b.onclick = async () => { const n = +b.dataset.rbd; S.rbDay = n ? addDays(S.rbDay || today(), n) : today(); if (monOf(S.rbDay) !== S.week) { S.week = monOf(S.rbDay); if (!weekLoaded()) await loadAll(); else loadAll().then(() => render(true), () => {}); } render(true); });
     return; }   // drivers: look, don't touch
   $$("[data-rbv]").forEach(b => b.onclick = () => { S.rbView = b.dataset.rbv; if (S.rbView === "week") S.week = monOf(S.rbDay || today()); render(true); });
-  $$("[data-rbd]").forEach(b => b.onclick = async () => { const n = +b.dataset.rbd; S.rbDay = n ? addDays(S.rbDay || today(), n) : today(); if (monOf(S.rbDay) !== S.week) { S.week = monOf(S.rbDay); await loadAll(); } render(true); });
+  $$("[data-rbd]").forEach(b => b.onclick = async () => { const n = +b.dataset.rbd; S.rbDay = n ? addDays(S.rbDay || today(), n) : today(); if (monOf(S.rbDay) !== S.week) { S.week = monOf(S.rbDay); if (!weekLoaded()) await loadAll(); else loadAll().then(() => render(true), () => {}); } render(true); });
   $$(".slot").forEach(el => el.onclick = () => slotSheet(el.dataset.day, el.dataset.run, +el.dataset.slot));
   $$(".slot.filled[data-drv]").forEach(el => { if (el.dataset.run !== "BU") onLongPress(el, () => sickSheet(el.dataset.drv, el.dataset.day)); });
   $$(".bu-tog").forEach(b => b.onclick = async ev => { ev.stopPropagation(); if (!S.me.can("roster")) return toast("You can view the roster but not change it", "err");
     const to = b.dataset.kind === "committed" ? "voluntary" : "committed"; const f = buFree(b.dataset.day, b.dataset.drv);
     const { error } = await sb.from("shifts").update({ bu_kind: to, bu_block: to === "committed" ? (f.mins <= BU_SHORT ? 5 : 10) : null }).eq("id", b.dataset.id);
-    if (error) return toast(error.message, "err"); await loadAll(); render(true); });
+    if (error) return toast(error.message, "err"); await loadShifts(); render(true); });
   $("#send-changes")?.addEventListener("click", sendSheet);
   $("#approve-roster")?.addEventListener("click", approveRoster);
   $("#copy-prev")?.addEventListener("click", copyPrev);
@@ -246,13 +246,13 @@ function slotSheet(day, run, slot) {
           w.textContent = `⚠ Overlaps ${nm(drv)}'s ${clashTxt(cl)}. Change the times or clear the other shift — or tap Save again to keep both.`; return; } }
       // Copy for the week: same item on every ticked day (pre-ticked = this day + days the run usually runs)
       const rows = all ? [...bg.querySelectorAll("input[name=wkday]:checked")].map(i => ({ ...row, day: i.value })) : [row]; if (!rows.length) return toast("Tick at least one day", "err");
-      const { error } = await sb.from("shifts").upsert(rows, { onConflict: "day,run,slot" }); if (error) return toast(error.message, "err"); close(); toast(all ? `Saved to ${rows.length} day${rows.length === 1 ? "" : "s"} this week` : "Saved", "ok"); await loadAll(); render(true); };
+      const { error } = await sb.from("shifts").upsert(rows, { onConflict: "day,run,slot" }); if (error) return toast(error.message, "err"); close(); toast(all ? `Saved to ${rows.length} day${rows.length === 1 ? "" : "s"} this week` : "Saved", "ok"); await loadShifts(); render(true); };
     bg.querySelector("#sick")?.addEventListener("click", () => { close(); sickSheet(s.driver, day); });
     // On leave: the driver's leave (often approved after they were rostered) → make sure it's on record for this day, then clear the slot
     bg.querySelector("#onlv")?.addEventListener("click", async () => { const d = s.driver; const has = S.leave.find(l => l.driver === d && l.status === "approved" && l.type !== "sick" && day >= l.date_from && day <= l.date_to);
       if (!has) { const { error } = await sb.from("leave_requests").insert({ driver: d, type: "annual", date_from: day, date_to: day, part: "full", notes: `Marked on leave from the Run Board by ${fnm(S.me.id)}`, status: "approved", decided_by: S.me.id, decided_at: new Date().toISOString(), acked_email_at: new Date().toISOString() }); if (error) return toast(error.message, "err"); }
-      const { error } = await sb.from("shifts").delete().eq("id", s.id); if (error) return toast(error.message, "err"); close(); toast(`${nm(d)} on leave · slot cleared`, "ok"); await loadAll(); render(true); });
-    bg.querySelector("#rm")?.addEventListener("click", async () => { const { error } = await sb.from("shifts").delete().eq("id", s.id); if (error) return toast(error.message, "err"); close(); toast("Slot cleared", "ok"); await loadAll(); render(true); });
+      const { error } = await sb.from("shifts").delete().eq("id", s.id); if (error) return toast(error.message, "err"); close(); toast(`${nm(d)} on leave · slot cleared`, "ok"); await loadShifts(); render(true); loadAll().then(() => render(true), () => {}); });
+    bg.querySelector("#rm")?.addEventListener("click", async () => { const { error } = await sb.from("shifts").delete().eq("id", s.id); if (error) return toast(error.message, "err"); close(); toast("Slot cleared", "ok"); await loadShifts(); render(true); });
   });
 }
 
@@ -310,7 +310,7 @@ async function copyPrev() {
   const prev = addDays(S.week, -7); const src = S.shifts.filter(s => s.day >= prev && s.day < S.week); if (!src.length) return toast("Last week is empty", "err");
   const cur = weekShifts(); if (cur.length && !confirm(`This week already has ${cur.length} shifts. Fill only the empty slots from last week?`)) return;
   const rows = src.filter(s => !S.C.holidays[addDays(s.day, 7)]).filter(s => !cur.some(c => c.day === addDays(s.day, 7) && c.run === s.run && c.slot === s.slot)).map(s => ({ day: addDays(s.day, 7), run: s.run, slot: s.slot, driver: s.driver, van: s.van, van_changes: s.van_changes || [], start_at: s.start_at, end_at: s.end_at, addons: s.addons, trainee: s.trainee, trainee_kind: s.trainee_kind || null }));
-  if (!rows.length) return toast("Nothing to copy", "err"); const { error } = await sb.from("shifts").upsert(rows, { onConflict: "day,run,slot" }); if (error) return toast(error.message, "err"); toast(`Copied ${rows.length} shifts`, "ok"); await loadAll(); render(true);
+  if (!rows.length) return toast("Nothing to copy", "err"); const { error } = await sb.from("shifts").upsert(rows, { onConflict: "day,run,slot" }); if (error) return toast(error.message, "err"); toast(`Copied ${rows.length} shifts`, "ok"); await loadShifts(); render(true);
 }
 function runTimes() {
   sheet(`<h3>Run times</h3><p class="hint">Usual start and finish for each run, each day. Blank = doesn't run. Format 05:00-10:30. These are the defaults a new shift gets.</p><div class="scroll"><table class="dt" id="rt"><tr><th>Run</th>${DAYS.map(d => `<th>${d}</th>`).join("")}<th>Slots</th></tr>${S.runs.map(r => `<tr><td><b>${esc(r.label || r.code)}</b></td>${DAYS.map(d => { const w = r.windows?.[d]; return `<td><input class="in" style="min-height:34px;min-width:110px;font-size:13px;padding:4px 6px" data-run="${r.code}" data-day="${d}" value="${w ? `${w[0][0]}-${w[0][1]}` : ""}"></td>`; }).join("")}<td><input class="in" style="min-height:34px;width:60px;font-size:13px;padding:4px 6px" data-slots="${r.code}" value="${r.slots || 1}"></td></tr>`).join("")}</table></div><button class="btn" id="save-rt">Save run times</button>`, (bg, close) => {
