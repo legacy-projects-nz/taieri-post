@@ -95,6 +95,9 @@ export async function aal() { const { data } = await sb.auth.mfa.getAuthenticato
 
 /* ---------- Data ---------- */
 export async function q(p) { const { data, error } = await p; if (error) { console.error(error); throw error; } return data; }
+/** Every row of a query. The database hands back at most 1000 rows a request, so a plain select silently drops the rest
+    (the Run Board lost later days once 9 weeks of shifts passed 1000). `mk` builds the query, with a stable order, fresh for each page. */
+export async function qAll(mk, page = 1000) { const out = []; for (let i = 0; ; i += page) { const rows = await q(mk().range(i, i + page - 1)); out.push(...rows); if (rows.length < page) return out; } }
 export async function settings() { const rows = await q(sb.from("settings").select("key,value")); const o = {}; for (const r of rows) o[r.key] = r.value; return o; }
 export function live(tables, cb, name = "live") {
   const ch = sb.channel(name + "-" + Math.random().toString(36).slice(2));

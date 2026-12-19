@@ -1,5 +1,5 @@
 // Taieri Ops · owner / staff portal
-import { sb, q, me, nzNow, today, addDays, dow, dayName, monOf, label, toMin, fmtT, fmt24, fmtTs, fmtTime, ago, esc, $, $$, h, toast, pill, first, col, pct, live, debounce, isSort, settings as loadSettings, signOut, hours, nzToIso, avg, errCtx, reportError, shrinkPhoto } from "/shared/core.js";
+import { sb, q, qAll, me, nzNow, today, addDays, dow, dayName, monOf, label, toMin, fmtT, fmt24, fmtTs, fmtTime, ago, esc, $, $$, h, toast, pill, first, col, pct, live, debounce, isSort, settings as loadSettings, signOut, hours, nzToIso, avg, errCtx, reportError, shrinkPhoto } from "/shared/core.js";
 import { requireUser } from "/shared/auth.js";
 import { AREAS, AREA_LABEL } from "/shared/config.js";
 import { vchkWho, cfg, dayShifts, itemsFor, scoreFor, payBand, money, fortnight, itemNote, STATE_LABEL, addName, segTimes, vanTxt, setEvidence, setAddonNames, meetRule, meetOn, eodState } from "/shared/score.js";
@@ -55,7 +55,7 @@ const liveReload = debounce(async () => { const ts = [..._changed]; _changed.cle
 /** Fast reload of just the roster (shifts, week notes, what drivers were sent) for the range already loaded. Used after Run Board edits. */
 export async function loadShifts() {
   const r = S._range; if (!r || S.ro) return loadAll();
-  const [shifts, notes, sent] = await Promise.all([q(sb.from("shifts").select("*").gte("day", r.from).lte("day", r.to)), q(sb.from("week_notes").select("*")), q(sb.from("roster_sent").select("*"))]);
+  const [shifts, notes, sent] = await Promise.all([qAll(() => sb.from("shifts").select("*").gte("day", r.from).lte("day", r.to).order("day").order("run").order("slot")), q(sb.from("week_notes").select("*")), qAll(() => sb.from("roster_sent").select("*").order("shift_key"))]);
   Object.assign(S, { shifts, notes, sent }); S._sd = null; setEvidence(S.shifts, S.eods || []);
 }
 /** True when the week on screen is inside the data already loaded, so it can be shown straight away. */
@@ -81,10 +81,10 @@ async function loadAllNow() {
   const [set, runs, vans, addons, rules, people, shifts, items, acks, sent, msgs, recips, leave, alerts, entries, marks, feed, ovs, locs, skills, notes, vchk] = await Promise.all([
     loadSettings(), q(sb.from("runs").select("*").order("sort")), q(sb.from("vans").select("*").order("plate")), q(sb.from("addons").select("*")), q(sb.from("timing_rules").select("*")),
     q(sb.from("people").select("*").order("name")),
-    q(sb.from("shifts").select("*").gte("day", from).lte("day", to)),
+    qAll(() => sb.from("shifts").select("*").gte("day", from).lte("day", to).order("day").order("run").order("slot")),
     q(sb.from("roster_change_items").select("*, roster_changes!inner(*)").order("day").limit(600)),
     q(sb.from("change_acks").select("*")),
-    q(sb.from("roster_sent").select("*")),
+    qAll(() => sb.from("roster_sent").select("*").order("shift_key")),
     q(sb.from("messages").select("*").order("created_at", { ascending: false }).limit(60)),
     q(sb.from("message_recipients").select("*")),
     q(sb.from("leave_requests").select("*").order("created_at", { ascending: false }).limit(1000)),
@@ -104,8 +104,8 @@ async function loadAllNow() {
   const soft = (p, d) => p.then(r => r.error ? d : (r.data ?? d), () => d);
   const strip = rows => rows.map(({ shifts: _s, ...r }) => r);
   const [sods, eods, washes, breaks, ls, sodReqs, hazards, hzAcks, extra, eodEdits, fuel] = await Promise.all([
-    q(sb.from("sod").select("*, shifts!inner(day)").gte("shifts.day", from).lte("shifts.day", to)).then(strip),
-    q(sb.from("eod").select("*, shifts!inner(day)").gte("shifts.day", from).lte("shifts.day", to)).then(strip),
+    qAll(() => sb.from("sod").select("*, shifts!inner(day)").gte("shifts.day", from).lte("shifts.day", to).order("shift_id")).then(strip),
+    qAll(() => sb.from("eod").select("*, shifts!inner(day)").gte("shifts.day", from).lte("shifts.day", to).order("shift_id")).then(strip),
     soft(sb.from("van_washes").select("*").gte("at", new Date(Date.now() - 120 * 86400e3).toISOString()).order("at", { ascending: false }).limit(1000), []),
     soft(sb.from("breaks").select("*").gte("started_at", new Date(from + "T00:00:00+13:00").toISOString()).order("started_at", { ascending: false }).limit(3000), []),
     soft(sb.rpc("login_status"), []),
@@ -132,7 +132,7 @@ async function loadReadOnly() {
   const soft = (p, d) => Promise.resolve(p).then(r => r?.error ? d : (r?.data ?? d), () => d);
   const [set, runs, vans, addons, rules, people, shifts, skills, leave, sods] = await Promise.all([
     loadSettings(), q(sb.from("runs").select("*").order("sort")), q(sb.from("vans").select("*").order("plate")), q(sb.from("addons").select("*")), soft(sb.from("timing_rules").select("*"), []),
-    q(sb.from("people_public").select("id,name,role,active").order("name")), q(sb.from("shifts").select("*").gte("day", from).lte("day", to)),
+    q(sb.from("people_public").select("id,name,role,active").order("name")), qAll(() => sb.from("shifts").select("*").gte("day", from).lte("day", to).order("day").order("run").order("slot")),
     soft(sb.from("run_skills").select("*"), []), soft(sb.from("leave_requests").select("*"), []), soft(sb.from("sod").select("*"), []),
   ]);
   Object.assign(S, { set, runs, vans, addons, rules, people, shifts, skills, leave, sods, eods: [], items: [], acks: [], sent: [], notes: [], msgs: [], recips: [], alerts: [], entries: [], marks: [], feed: [], ovs: [], locs: [], vchk: [], washes: [], breaks: [], sodReqs: [], eodEdits: [], hazards: [], hzAcks: [], extra: [], login: {} });
