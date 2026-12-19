@@ -1,5 +1,5 @@
 // Taieri Ops · owner / staff portal
-import { sb, q, qAll, me, nzNow, today, addDays, dow, dayName, monOf, label, toMin, fmtT, fmt24, fmtTs, fmtTime, ago, esc, $, $$, h, toast, pill, first, col, pct, live, debounce, isSort, settings as loadSettings, signOut, hours, nzToIso, avg, errCtx, reportError, shrinkPhoto } from "/shared/core.js";
+import { sb, q, qAll, gated, me, nzNow, today, addDays, dow, dayName, monOf, label, toMin, fmtT, fmt24, fmtTs, fmtTime, ago, esc, $, $$, h, toast, pill, first, col, pct, live, debounce, isSort, settings as loadSettings, signOut, hours, nzToIso, avg, errCtx, reportError, shrinkPhoto } from "/shared/core.js";
 import { requireUser } from "/shared/auth.js";
 import { AREAS, AREA_LABEL } from "/shared/config.js";
 import { vchkWho, cfg, dayShifts, itemsFor, scoreFor, payBand, money, fortnight, itemNote, STATE_LABEL, addName, segTimes, vanTxt, setEvidence, setAddonNames, meetRule, meetOn, eodState } from "/shared/score.js";
@@ -103,7 +103,7 @@ async function loadAllNow() {
   const onRoster = new Set(shifts.map(s => s.driver)); // anyone who drives: drivers, Jeremy (owner, tracked separately), or whoever is on the roster
   S.drivers = people.filter(p => p.active && !p.cleared && (p.role === "driver" || p.role === "owner" || onRoster.has(p.id)));
   // second round, all at once (was one after another): SOD/EOD for the loaded shifts (by date range, not a 500-id list in the URL), washes, breaks, sign-in status
-  const soft = (p, d) => p.then(r => r.error ? d : (r.data ?? d), () => d);
+  const soft = (p, d) => gated(p).then(r => r.error ? d : (r.data ?? d), () => d);
   const strip = rows => rows.map(({ shifts: _s, ...r }) => r);
   const [sods, eods, washes, breaks, ls, sodReqs, hazards, hzAcks, extra, eodEdits, fuel] = await Promise.all([
     qAll(() => sb.from("sod").select("*, shifts!inner(day)").gte("shifts.day", from).lte("shifts.day", to).order("shift_id")).then(strip),
@@ -131,7 +131,7 @@ const TABS = [["live", "Live", "scorecard"], ["runboard", "Run Board", "roster"]
 /* drivers' view-only Run Board: just what the board needs, from tables drivers may read (published weeks only) */
 async function loadReadOnly() {
   const t = today(); const wk = S.week; const mt = monOf(t); const from = addDays(wk < mt ? wk : mt, -7), to = addDays(wk > mt ? wk : mt, 13);
-  const soft = (p, d) => Promise.resolve(p).then(r => r?.error ? d : (r?.data ?? d), () => d);
+  const soft = (p, d) => gated(p).then(r => r?.error ? d : (r?.data ?? d), () => d);
   const [set, runs, vans, addons, rules, people, shifts, skills, leave, sods] = await Promise.all([
     loadSettings(), q(sb.from("runs").select("*").order("sort")), q(sb.from("vans").select("*").order("plate")), q(sb.from("addons").select("*")), soft(sb.from("timing_rules").select("*"), []),
     q(sb.from("people_public").select("id,name,role,active").order("name")), qAll(() => sb.from("shifts").select("*").gte("day", from).lte("day", to).order("day").order("run").order("slot")),

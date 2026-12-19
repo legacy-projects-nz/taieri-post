@@ -94,7 +94,13 @@ export async function me() {
 export async function aal() { const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel(); return data; }
 
 /* ---------- Data ---------- */
-export async function q(p) { const { data, error } = await p; if (error) { console.error(error); throw error; } return data; }
+// At most 4 requests at once. The portal used to fire 20+ together; the database then ran them so slowly that the bigger ones hit its 8 s limit
+// ("Can't connect", board not updating). A query only starts when it is awaited, so waiting here before the await is enough.
+let _busy = 0; const _queue = [];
+const gate = () => _busy < 4 ? (_busy++, Promise.resolve()) : new Promise(r => _queue.push(r));
+const release = () => { const next = _queue.shift(); if (next) next(); else _busy--; };
+export async function gated(p) { await gate(); try { return await p; } finally { release(); } }
+export async function q(p) { const { data, error } = await gated(p); if (error) { console.error(error); throw error; } return data; }
 /** Every row of a query. The database hands back at most 1000 rows a request, so a plain select silently drops the rest
     (the Run Board lost later days once 9 weeks of shifts passed 1000). `mk` builds the query, with a stable order, fresh for each page. */
 export async function qAll(mk, page = 1000) { const out = []; for (let i = 0; ; i += page) { const rows = await q(mk().range(i, i + page - 1)); out.push(...rows); if (rows.length < page) return out; } }
