@@ -40,7 +40,7 @@ export const fn = async (name, body) => { const { data, error } = await sb.funct
   render();
   live(["extra_time", "shifts", "sod", "eod", "alerts", "roster_changes", "roster_change_items", "change_acks", "messages", "message_recipients", "leave_requests", "entries", "marks", "vans", "people", "settings", "timing_rules", "addons", "vehicle_checks", "eff_overrides", "run_skills", "week_notes", "roster_sent", "breaks", "van_washes", "sod_requests", "eod_edits", "hazards", "hazard_acks"], (t) => { _changed.add(t); liveReload(); }, "ops");
   // safety net if a live update is missed (or skipped while a sheet was open): reload every 30 s and whenever the window comes back into focus
-  const refresh = async () => { if (document.visibilityState === "hidden") return; const at = S._loadedAt; try { await loadAll({ ifStale: true }); if (S._loadedAt !== at) render(true); } catch (e) { console.warn(e); } };
+  const refresh = async () => { if (document.visibilityState === "hidden") return; const at = S._loadedAt; try { await loadAll({ ifStale: true }); if (S._loadedAt !== at) render(true); } catch (e) { console.warn(e); try { await loadShifts(); render(true); } catch (e2) { console.warn(e2); } } };
   setInterval(refresh, 60000); window.addEventListener("focus", refresh); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refresh(); });
   window.addEventListener("hashchange", () => { const h = location.hash.slice(1); S.tab = (h === "alerts" || h === "admin" ? "fix" : h) || "live"; render(); });
 })();
@@ -51,7 +51,9 @@ let _inflight = null; S._loadedAt = 0;
 // Realtime: remember which tables changed; if it was only the roster tables, reload just those (fast) instead of everything.
 const LIGHT = new Set(["shifts", "week_notes", "roster_sent"]); const _changed = new Set();
 const liveReload = debounce(async () => { const ts = [..._changed]; _changed.clear();
-  try { if (ts.length && ts.every(t => LIGHT.has(t))) await loadShifts(); else await loadAll(); render(true); } catch (e) { console.warn(e); } }, 400);
+  // roster first (fast, three small requests) so the Run Board always follows a change; the full reload follows only if another table changed, and may not hold the board up or stop it updating if it times out
+  try { if (ts.some(t => LIGHT.has(t))) { await loadShifts(); render(true); } } catch (e) { console.warn(e); }
+  try { if (ts.some(t => !LIGHT.has(t))) { await loadAll(); render(true); } } catch (e) { console.warn(e); } }, 400);
 /** Fast reload of just the roster (shifts, week notes, what drivers were sent) for the range already loaded. Used after Run Board edits. */
 export async function loadShifts() {
   const r = S._range; if (!r || S.ro) return loadAll();
